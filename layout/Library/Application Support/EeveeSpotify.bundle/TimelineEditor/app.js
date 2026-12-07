@@ -1427,8 +1427,14 @@
     },
     onPlayerState(snapshot) {
       if (!editorState || !snapshot) return;
-      editorState.player = { ...editorState.player, ...snapshot }; renderTransport();
-      root.LyricsNativeHost?.publish();
+      const previous = editorState.player || {};
+      editorState.player = { ...previous, ...snapshot }; renderTransport();
+      // Cueing retains the 100ms native clock; controls displaying whole seconds
+      // do not need the full lyrics document sent across the bridge every tick.
+      if (previous.trackId !== editorState.player.trackId || previous.isPlaying !== editorState.player.isPlaying
+          || Math.floor((previous.positionMs || 0) / 1000) !== Math.floor((editorState.player.positionMs || 0) / 1000)) {
+        root.LyricsNativeHost?.publish();
+      }
     },
     onSaveResult(result) {
       if (result?.ok) {
