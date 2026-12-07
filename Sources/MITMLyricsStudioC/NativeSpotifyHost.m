@@ -163,8 +163,8 @@ BOOL MITMInstallNativeSpotifyHooks(MITMNativeMenuHandler menuHandler, MITMNative
     if (!statefulInstalled) {
         Class cls = NSClassFromString(@"NowPlaying_PlatformImpl.StatefulPlayerImplementation");
         if (class_getInstanceMethod(cls,NSSelectorFromString(@"currentTrack")) && class_getInstanceMethod(cls,NSSelectorFromString(@"position"))) {
-            originalStatefulObserver = (void *)replace(cls,@"addObserver:",(IMP)statefulObserver,3);
-            originalStatefulChanged = (void *)replace(cls,@"player:stateDidChange:",(IMP)statefulChanged,4);
+            if (!originalStatefulObserver) originalStatefulObserver = (void *)replace(cls,@"addObserver:",(IMP)statefulObserver,3);
+            if (!originalStatefulChanged) originalStatefulChanged = (void *)replace(cls,@"player:stateDidChange:",(IMP)statefulChanged,4);
             statefulInstalled = originalStatefulObserver != NULL && originalStatefulChanged != NULL;
         }
     }
