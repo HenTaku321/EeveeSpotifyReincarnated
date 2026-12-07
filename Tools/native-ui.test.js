@@ -1,0 +1,27 @@
+const test=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs');
+const read=p=>fs.readFileSync(p,'utf8');
+test('native entry is capability checked, no old custom logo controls are activated',()=>{
+ const s=read('Sources/MITMLyricsStudio/StandaloneBootstrap.x.swift'), c=read('Sources/MITMLyricsStudioC/NativeSpotifyHost.m');
+ assert.match(s,/9\.2\./); assert.match(s,/activateNativeClassicalIntegration/); assert.doesNotMatch(s,/activateLyricsEditorEntries/);
+ assert.match(c,/method_getNumberOfArguments/);assert.match(c,/SPTShowEntityContextMenuAction/);assert.match(c,/serializedDictionary/);assert.match(c,/track_index/);
+});
+test('bundles contain shared core and native command bridge',()=>{
+ const base='layout/Library/Application Support/EeveeSpotify.bundle/';
+ for(const name of ['ShareEditor','TimelineEditor'])assert.match(read(base+name+'/index.html'),/native-host\.js/);
+ assert.match(read(base+'ClassicalCore/application.js'),/Re-read the authoritative library/);
+ assert.equal(read(base+'ShareEditor/native-host.js'),read(base+'TimelineEditor/native-host.js'));
+ assert.match(read('Makefile.standalone'),/JavaScriptCore/);
+ assert.match(read('Tools/stage-native-assets.py'),/ClassicalCore/);
+});
+test('mobile no-lyrics import uses an absent-record CAS, and translated candidates are readable UIKit rows',()=>{
+ assert.match(read('Sources/EeveeSpotify/ShareEditor/LyricsTimelineEditorViewController.swift'),/http\.statusCode == 404 && reason == "not-found"/);
+ assert.match(read('Sources/EeveeSpotify/ShareEditor/LyricsTimelineEditorViewController.swift'),/String\(repeating: "0", count: 64\)/);
+ const s=read('Sources/EeveeSpotify/ShareEditor/LyricsNativeControlsViewController.swift');
+ assert.match(s,/LyricsNativeComparisonViewController/);assert.match(s,/smartCopy/);assert.match(s,/segmentsSave/);assert.doesNotMatch(s,/prettyPrinted/);
+});
+test('network transport keeps credentials in native headers, never reads cookies, honors cancellation',()=>{
+ const s=read('Sources/EeveeSpotify/ShareEditor/ClassicalJavaScriptRuntime.swift');
+ assert.match(s,/httpShouldSetCookies = false/);assert.match(s,/__cancelFetch/);assert.match(s,/"X-MITM-Lyrics-Token"/);
+ assert.doesNotMatch(s,/setObject\(config.token/);
+ const c=read('Sources/MITMLyricsStudioC/NativeSpotifyHost.m');assert.doesNotMatch(c,/@"Cookie"/);
+});

@@ -637,6 +637,172 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.lrc-import-actions {
+  flex-wrap: wrap;
+}
+
+.lrc-import-status {
+  display: block;
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-height: 7em;
+  overflow: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lrc-import-status[hidden] {
+  display: none;
+}
+
+.lrc-import-status.is-error {
+  color: var(--danger);
+}
+
+/* ---- 智能复制 --------------------------------------------------------- */
+
+.smart-copy-dialog {
+  max-width: min(920px, calc(100vw - var(--s-8)));
+  max-height: min(820px, calc(100dvh - var(--s-8)));
+}
+
+.smart-copy-body {
+  display: grid;
+  align-content: start;
+  gap: var(--s-4);
+}
+
+.smart-copy-modes {
+  justify-self: start;
+}
+
+.smart-copy-columns {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+}
+
+.smart-copy-picker {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--s-2);
+}
+
+.smart-copy-picker > header {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.smart-copy-picker h3,
+.smart-copy-picker header span {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.smart-copy-picker h3 {
+  font-weight: var(--fw-bold);
+}
+
+.smart-copy-picker header span {
+  min-width: 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.smart-copy-list {
+  min-height: 180px;
+  max-height: min(50dvh, 440px);
+  border-block: 1px solid var(--hairline);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.smart-copy-line {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-h);
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: var(--s-2);
+  align-items: center;
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.smart-copy-line:last-child {
+  border-bottom: 0;
+}
+
+.smart-copy-line:hover {
+  background: var(--surface-2);
+}
+
+.smart-copy-line.is-selected {
+  background: var(--surface-3);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.smart-copy-line input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.smart-copy-line-number,
+.smart-copy-line-time {
+  color: var(--text-subtle);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.smart-copy-line-number {
+  text-align: center;
+}
+
+.smart-copy-line-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.smart-copy-line-time {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.smart-copy-pending-badge {
+  display: inline-flex;
+  margin-left: var(--s-2);
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-xs);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.smart-copy-pending-badge[hidden] {
+  display: none;
+}
+
 /* ---- 整首重译审阅 ----------------------------------------------------- */
 
 .retranslate-dialog {
@@ -1133,6 +1299,14 @@ input:focus-visible {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+.line-row.is-smart-copy-pending {
+  background: var(--surface-2);
+}
+
+.line-row.is-smart-copy-anchor {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 .line-number {
   padding-top: 2px;
   color: var(--text-subtle);
@@ -1405,7 +1579,7 @@ input:focus-visible {
 
   .lines-heading-actions {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .lines-heading-actions button {
@@ -1445,6 +1619,23 @@ input:focus-visible {
     justify-content: center;
     gap: var(--s-1);
     padding: 0 var(--s-2);
+  }
+}
+
+@media (max-width: 680px) {
+  .smart-copy-dialog {
+    width: calc(100vw - var(--s-4));
+    max-width: calc(100vw - var(--s-4));
+    max-height: calc(100dvh - var(--s-4));
+  }
+
+  .smart-copy-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .smart-copy-list {
+    min-height: 148px;
+    max-height: 28dvh;
   }
 }
 
@@ -1507,3 +1698,6 @@ input:focus-visible {
     transition: none !important;
   }
 }
+
+.native-editor-host body > * { display: none !important; }
+.native-editor-host, .native-editor-host body { background: transparent; }

@@ -4,6 +4,7 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo_dir"
 
+node --test Tools/native-ui.test.js
 node --test Tools/standalone-package.test.js
 node --test Tools/motion-artwork-source.test.js
 node --test Tools/share-editor-assets.test.js

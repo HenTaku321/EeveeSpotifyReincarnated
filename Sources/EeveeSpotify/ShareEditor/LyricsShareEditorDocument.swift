@@ -28,6 +28,10 @@ struct LyricsShareEditorTrack: Encodable {
     let title: String
     let artist: String
     let album: String
+    var artists: [String] = []
+
+    // Display credits must never become lyrics matching identity fields.
+    enum CodingKeys: String, CodingKey { case trackId, title, artist, album }
 }
 
 struct LyricsShareEditorTrackCandidate {
@@ -35,6 +39,7 @@ struct LyricsShareEditorTrackCandidate {
     let title: String
     let artist: String
     let album: String
+    var artists: [String] = []
 
     func validated(albumOverride: String? = nil) throws -> LyricsShareEditorTrack {
         let normalizedTrackID = trackId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -54,7 +59,8 @@ struct LyricsShareEditorTrackCandidate {
             trackId: normalizedTrackID,
             title: normalizedTitle,
             artist: normalizedArtist,
-            album: normalizedAlbum
+            album: normalizedAlbum,
+            artists: artists.isEmpty ? [normalizedArtist] : artists
         )
     }
 
@@ -141,8 +147,21 @@ enum LyricsShareEditorTrackResolver {
             trackId: trackID,
             title: title ?? "",
             artist: artist ?? "",
-            album: album ?? ""
+            album: album ?? "",
+            artists: displayArtists(metadata: metadata, fallback: artist ?? "", observed: matchingObservedTrack?.artists ?? [])
         )
+    }
+
+    static func displayArtists(metadata: [String: String], fallback: String, observed: [String]) -> [String] {
+        let keys = metadata.keys.filter { key in
+            key == "artist_name" || key.range(of: "^artist_name:[0-9]+$", options: .regularExpression) != nil
+        }.sorted { left, right in
+            (Int(left.split(separator: ":").last ?? "") ?? 0) < (Int(right.split(separator: ":").last ?? "") ?? 0)
+        }
+        let names = keys.compactMap { metadata[$0]?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        var seen = Set<String>()
+        return (names.count >= observed.count && !names.isEmpty ? names : observed.isEmpty ? [fallback] : observed)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     static func remember(_ track: LyricsShareEditorTrack) {

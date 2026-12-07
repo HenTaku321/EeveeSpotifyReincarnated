@@ -48,6 +48,18 @@
     return typeof value === "string" ? value.trim() : fallback;
   }
 
+  // Display-only credits. Never replace the canonical artist used by the lyrics API.
+  function normalizeArtists(value, fallback) {
+    const names = (Array.isArray(value) ? value : []).map((artist) =>
+      typeof artist === "string" ? artist.trim() : asString(artist && artist.name, ""));
+    return [...new Set(names.filter(Boolean))].slice(0, 100).map((name) => name.slice(0, 4096))
+      .concat(names.some(Boolean) ? [] : (fallback ? [String(fallback)] : []));
+  }
+
+  function displayArtists(track) {
+    return normalizeArtists(track && track.artists, track && track.artist).join(" · ");
+  }
+
   function findMatchingOpenIndex(text, openChar, closeChar) {
     let depth = 0;
     for (let index = text.length - 1; index >= 0; index -= 1) {
@@ -414,6 +426,7 @@
       trackId: asString(input.track.trackId, asString(input.track.id, "")),
       title: asString(input.track.title, asString(input.track.name, "Untitled")),
       artist: asString(input.track.artist, asString(input.track.artistName, "Unknown artist")),
+      artists: normalizeArtists(input.track.artists, asString(input.track.artist, asString(input.track.artistName, ""))),
       album: asString(input.track.album, asString(input.track.albumName, "")),
       coverUrl,
     };
@@ -906,6 +919,8 @@
   }
 
   return Object.freeze({
+    normalizeArtists,
+    displayArtists,
     FONT_TYPES,
     TEXT_ALIGNMENTS,
     CAPS_MODES,

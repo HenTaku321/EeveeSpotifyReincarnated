@@ -66,6 +66,7 @@
         trackId: String(track.trackId || track.id || ""),
         title: String(track.title || track.name || ""),
         artist: String(track.artist || track.artistName || ""),
+        ...(Array.isArray(track.artists) ? { artists: track.artists } : {}),
         album: String(track.album || track.albumName || ""),
         coverUrl: String(track.coverUrl || track.artworkUrl || ""),
       },

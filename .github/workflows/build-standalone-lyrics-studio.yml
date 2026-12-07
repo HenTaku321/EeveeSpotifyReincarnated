@@ -17,6 +17,9 @@ on:
       - "Sources/EeveeSpotify/ShareEditor/**"
       - "layout/Library/Application Support/EeveeSpotify.bundle/ShareEditor/**"
       - "layout/Library/Application Support/EeveeSpotify.bundle/TimelineEditor/**"
+      - "layout/Library/Application Support/EeveeSpotify.bundle/ClassicalCore/**"
+      - "Tools/stage-native-assets.py"
+      - "Tools/native-ui.test.js"
       - "layout-standalone/**"
       - "Makefile.standalone"
       - "MITMLyricsStudio.plist"
@@ -88,7 +91,6 @@ jobs:
         run: |
           set -euo pipefail
           cp control.standalone control
-          make -f Makefile.standalone clean
           diagnostic_flag=""
           if [[ "${{ inputs.motion_artwork_diagnostics || false }}" == "true" ]]; then
             diagnostic_flag="MITM_MOTION_ARTWORK_DIAGNOSTICS=1"
@@ -101,7 +103,10 @@ jobs:
       - name: Verify and stage artifacts
         run: |
           set -euo pipefail
-          rm -rf "$RUNNER_TEMP/deb-root" "$RUNNER_TEMP/trollfools-root" Outputs
+          mkdir -p "$HOME/.local/share/Trash/files"
+          for old in "$RUNNER_TEMP/deb-root" "$RUNNER_TEMP/trollfools-root" Outputs; do
+            if [[ -e "$old" ]]; then mv "$old" "$HOME/.local/share/Trash/files/$(basename "$old").$(date +%s).$$"; fi
+          done
           mkdir -p "$RUNNER_TEMP/deb-root" "$RUNNER_TEMP/trollfools-root" Outputs
           dpkg-deb -x "$DEB_PATH" "$RUNNER_TEMP/deb-root"
           dylib="$(find "$RUNNER_TEMP/deb-root" -type f -name 'MITMLyricsStudio.dylib' -print -quit)"
@@ -117,12 +122,14 @@ jobs:
             echo "production package unexpectedly contains motion artwork diagnostics" >&2
             exit 1
           fi
-          for file in index.html app.js editor-state.js renderer.js style.css icons.js repository-source.js tokens.css; do
+          for file in index.html app.js editor-state.js renderer.js style.css icons.js repository-source.js tokens.css native-host.js; do
             test -f "$bundle/ShareEditor/$file"
           done
-          for file in index.html app.js editor-state.js style.css browser-host.js icons.js tokens.css; do
+          for file in index.html app.js editor-state.js style.css browser-host.js icons.js tokens.css native-host.js; do
             test -f "$bundle/TimelineEditor/$file"
           done
+          test -f "$bundle/ClassicalCore/application.js"
+          test -f "$bundle/ClassicalCore/mobile-adapter.js"
           test -x "$ORION_FRAMEWORK/Orion"
           cp "$dylib" "$RUNNER_TEMP/trollfools-root/MITMLyricsStudio.dylib"
           cp -R "$bundle" "$RUNNER_TEMP/trollfools-root/MITMLyricsStudio.bundle"
@@ -151,6 +158,9 @@ jobs:
               "MITMLyricsStudio.bundle/TimelineEditor/browser-host.js",
               "MITMLyricsStudio.bundle/TimelineEditor/icons.js",
               "MITMLyricsStudio.bundle/TimelineEditor/tokens.css",
+              "MITMLyricsStudio.bundle/ClassicalCore/application.js",
+              "MITMLyricsStudio.bundle/ShareEditor/native-host.js",
+              "MITMLyricsStudio.bundle/TimelineEditor/native-host.js",
               "Orion.framework/Orion",
           }
           with zipfile.ZipFile(archive) as package:

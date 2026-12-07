@@ -4,14 +4,14 @@
   const stateApi = typeof module === "object" && module.exports
     ? require("./editor-state.js")
     : root.ShareEditorState;
-  const api = factory(stateApi);
+  const api = factory(stateApi, root);
   if (typeof module === "object" && module.exports) {
     module.exports = api;
   }
   if (root) {
     root.ShareEditorRenderer = api;
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (State) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (State, root) {
   "use strict";
 
   if (!State) throw new Error("ShareEditorState is required");
@@ -99,11 +99,11 @@
       backgroundMode: "coverBleed",
       backgroundScrim: "uniform",
       backgroundTintAlpha: 0.6,
-      lyricsInset: 30,
+      lyricsInset: 24,
       lyricsTop: 87,
       lyricsBottom: 224,
       lyricsVerticalAlign: "center",
-      lyricMaxSize: 24,
+      lyricMaxSize: 28,
       lyricMinSize: 13,
       lyricLineHeight: 1.19,
       lyricGroupGap: 0,
@@ -115,8 +115,9 @@
     }),
   });
 
-  function resolveTemplate(name) {
-    return Object.freeze({ ...LAYOUT, ...(TEMPLATES[name] || TEMPLATES.skeleton) });
+  const MOBILE_POSTER = Object.freeze({ lyricsInset: 30, lyricMaxSize: 24 });
+  function resolveTemplate(name, platform = root?.__LYRICS_NATIVE_HOST__ ? "ios" : "desktop") {
+    return Object.freeze({ ...LAYOUT, ...(TEMPLATES[name] || TEMPLATES.skeleton), ...(name === "poster" && platform === "ios" ? MOBILE_POSTER : {}) });
   }
 
   const FONT_FAMILIES = Object.freeze({
@@ -596,51 +597,99 @@
     ctx.restore();
   }
 
+  // A metadata line shrinks only to 70%, then wraps without discarding credits.
+  // Both the preview and export reserve the measured block before laying out lyrics.
+  function fitMetadata(ctx, text, width, size, weight, fontType, fontModes) {
+    const value = String(text || "");
+    let fontSize = size;
+    ctx.font = fontSpec(fontType, size, weight, fontModes);
+    const measured = ctx.measureText(value).width;
+    if (measured > width) fontSize = Math.max(size * 0.7, size * width / measured);
+    ctx.font = fontSpec(fontType, fontSize, weight, fontModes);
+    const rows = value ? wrapText(ctx, value, width) : [];
+    return { rows, fontSize, lineHeight: fontSize * 1.24, weight, fontType };
+  }
+
+  function sourceLogoInset(resources, M) {
+    const logo = resourceImage(resources, "sourceLogo");
+    if (!logo) return 0;
+    const w = Math.max(1, Number(logo.naturalWidth || logo.width) || 1);
+    const h = Math.max(1, Number(logo.naturalHeight || logo.height) || 1);
+    return Math.min(M.footerSourceLogoSize / h, M.footerSourceLogoMaxWidth / w) * w + M.footerSourceLogoGap;
+  }
+
+  function metadataLayout(ctx, state, resources, base) {
+    const M = { ...base };
+    const modes = resources && resources.fontModes;
+    if (M.header !== "none") {
+      const compact = M.header === "compact";
+      const width = M.logicalSize - 2 * M.margin - (compact ? 0 : M.coverSize + M.headerGap);
+      const family = M.headerUsesBodyFont ? state.style.fontType : "classic";
+      const title = fitMetadata(ctx, state.document.track.title, width,
+        compact ? M.compactTitleSize : M.headerTitleSize, 800, family, modes);
+      const artists = fitMetadata(ctx, State.displayArtists(state.document.track), width,
+        compact ? M.compactArtistSize : M.headerArtistSize, 500, family, modes);
+      const titleY = M.headerTop + (compact ? M.compactTitleBaselineOffset : M.headerTitleBaselineOffset);
+      const artistsY = Math.max(M.headerTop + (compact ? M.compactArtistBaselineOffset : M.headerArtistBaselineOffset),
+        titleY + Math.max(0, title.rows.length - 1) * title.lineHeight + artists.fontSize + 5);
+      const end = artistsY + Math.max(0, artists.rows.length - 1) * artists.lineHeight + artists.fontSize * 0.3;
+      M.headerLayout = { title, artists, titleY, artistsY };
+      M.lyricsTop = Math.max(M.lyricsTop, end + 18);
+    }
+    if (M.footer === "trackline") {
+      const source = state.document.lyrics.provider && state.document.lyrics.provider !== "github"
+        ? `GitHub · ${state.document.lyrics.provider}` : "GitHub Lyrics";
+      const logoInset = sourceLogoInset(resources, M);
+      ctx.font = fontSpec("classic", M.footerHairlineTextSize, 600, modes);
+      const sourceReserve = logoInset ? 0 : ctx.measureText(source).width + M.footerTrackSourceGap;
+      const coverInset = resourceImage(resources, "cover") ? M.footerTrackCoverSize + M.footerTrackTextGap : 0;
+      const width = Math.max(20, M.logicalSize - 2 * M.margin - logoInset - coverInset - sourceReserve);
+      const titleText = state.document.track.title;
+      const artistsText = State.displayArtists(state.document.track);
+      const text = titleText + (titleText && artistsText ? " · " : "") + artistsText;
+      const fitted = fitMetadata(ctx, text, width, M.footerTrackTitleSize, 700, "classic", modes);
+      const inline = fitted.rows.length <= 1;
+      const title = inline ? { ...fitted, rows: titleText ? [titleText] : [] }
+        : fitMetadata(ctx, titleText, width, M.footerTrackTitleSize, 700, "classic", modes);
+      const artists = inline ? { ...fitted, weight: 500, rows: artistsText ? [artistsText] : [] }
+        : fitMetadata(ctx, artistsText, width, M.footerTrackTitleSize, 500, "classic", modes);
+      const height = inline ? title.fontSize
+        : title.rows.length * title.lineHeight + artists.rows.length * artists.lineHeight + 3;
+      const titleY = inline ? M.footerBaseline : M.footerBaseline - height + title.lineHeight;
+      const artistsY = titleY + Math.max(0, title.rows.length - 1) * title.lineHeight + artists.lineHeight + 3;
+      M.footerLayout = { inline, title, artists, titleY, artistsY, width, logoInset, coverInset };
+      M.footerHairlineY = Math.min(M.footerHairlineY, titleY - title.fontSize - 5);
+      M.lyricsBottom = Math.min(M.lyricsBottom, M.footerHairlineY - 10);
+    }
+    return M;
+  }
+
+  function drawMetadataRows(ctx, layout, x, y, modes) {
+    ctx.font = fontSpec(layout.fontType, layout.fontSize, layout.weight, modes);
+    layout.rows.forEach((row, index) => ctx.fillText(row, x, y + index * layout.lineHeight));
+  }
+
   function drawHeader(ctx, state, resources, metrics) {
-    const M = metrics || resolveTemplate(state.template);
+    const M = metrics || metadataLayout(ctx, state, resources, resolveTemplate(state.template));
     if (M.header === "none") return;
     const rtl = state.document.lyrics.isRtlLanguage;
-    const headerFontType = M.headerUsesBodyFont ? state.style.fontType : "classic";
-    const fontModes = resources && resources.fontModes;
-    if (M.header === "compact") {
-      const textStart = M.margin;
-      const textEnd = M.logicalSize - M.margin;
-      const textWidth = textEnd - textStart;
-      const anchor = rtl ? textEnd : textStart;
-      ctx.fillStyle = state.style.textColor;
-      ctx.textAlign = rtl ? "right" : "left";
-      ctx.textBaseline = "alphabetic";
-      ctx.font = fontSpec(headerFontType, M.compactTitleSize, 800, fontModes);
-      ctx.fillText(truncateText(ctx, state.document.track.title, textWidth), anchor, M.headerTop + M.compactTitleBaselineOffset);
-      ctx.font = fontSpec(headerFontType, M.compactArtistSize, 500, fontModes);
-      ctx.globalAlpha = 0.82;
-      ctx.fillText(truncateText(ctx, state.document.track.artist, textWidth), anchor, M.headerTop + M.compactArtistBaselineOffset);
-      ctx.globalAlpha = 1;
-      return;
+    const compact = M.header === "compact";
+    if (!compact) {
+      const rect = { x: rtl ? M.logicalSize - M.margin - M.coverSize : M.margin,
+        y: M.headerTop, width: M.coverSize, height: M.coverSize };
+      const cover = resourceImage(resources, "cover");
+      if (cover) drawCoverImage(ctx, cover, rect, 4);
+      else drawPlaceholderArtwork(ctx, rect, state.document.track.title);
     }
-    const coverRect = rtl
-      ? { x: M.logicalSize - M.margin - M.coverSize, y: M.headerTop, width: M.coverSize, height: M.coverSize }
-      : { x: M.margin, y: M.headerTop, width: M.coverSize, height: M.coverSize };
-    const cover = resourceImage(resources, "cover");
-    if (cover) drawCoverImage(ctx, cover, coverRect, 4);
-    else drawPlaceholderArtwork(ctx, coverRect, state.document.track.title);
-
-    const textStart = rtl
-      ? M.margin
-      : coverRect.x + coverRect.width + M.headerGap;
-    const textEnd = rtl
-      ? coverRect.x - M.headerGap
-      : M.logicalSize - M.margin;
-    const textWidth = textEnd - textStart;
+    const inset = compact ? 0 : M.coverSize + M.headerGap;
+    const x = rtl ? M.logicalSize - M.margin - inset : M.margin + inset;
+    const layout = M.headerLayout;
     ctx.fillStyle = state.style.textColor;
     ctx.textAlign = rtl ? "right" : "left";
     ctx.textBaseline = "alphabetic";
-    const anchor = rtl ? textEnd : textStart;
-    ctx.font = fontSpec(headerFontType, M.headerTitleSize, 800, fontModes);
-    ctx.fillText(truncateText(ctx, state.document.track.title, textWidth), anchor, M.headerTop + M.headerTitleBaselineOffset);
-    ctx.font = fontSpec(headerFontType, M.headerArtistSize, 500, fontModes);
+    drawMetadataRows(ctx, layout.title, x, layout.titleY, resources && resources.fontModes);
     ctx.globalAlpha = 0.82;
-    ctx.fillText(truncateText(ctx, state.document.track.artist, textWidth), anchor, M.headerTop + M.headerArtistBaselineOffset);
+    drawMetadataRows(ctx, layout.artists, x, layout.artistsY, resources && resources.fontModes);
     ctx.globalAlpha = 1;
   }
 
@@ -758,28 +807,23 @@
 
     const chipInset = cover ? M.footerTrackCoverSize + M.footerTrackTextGap : 0;
     const sourceReserve = sourceLogoInset ? 0 : sourceWidth + M.footerTrackSourceGap;
-    let remaining = M.logicalSize - M.margin * 2 - sourceLogoInset - chipInset - sourceReserve;
-    if (remaining <= 0) return;
-    let cursor = rtl
+    const layout = M.footerLayout;
+    const cursor = rtl
       ? M.logicalSize - M.margin - chipInset
       : M.margin + sourceLogoInset + chipInset;
     ctx.textAlign = rtl ? "right" : "left";
-    const title = state.document.track.title;
-    const artist = state.document.track.artist;
-    if (title) {
-      ctx.font = fontSpec("classic", M.footerTrackTitleSize, 700, fontModes);
-      const clipped = truncateText(ctx, title, remaining);
-      ctx.fillText(clipped, cursor, M.footerBaseline);
-      const width = ctx.measureText(clipped).width;
-      cursor += rtl ? -width : width;
-      remaining -= width;
-    }
-    // Skip the artist entirely when less than roughly one glyph fits.
-    if (!artist || remaining < M.footerTrackTitleSize) return;
-    const segment = title ? (rtl ? `${artist} · ` : ` · ${artist}`) : artist;
-    ctx.font = fontSpec("classic", M.footerTrackTitleSize, 500, fontModes);
+    drawMetadataRows(ctx, layout.title, cursor, layout.titleY, fontModes);
     ctx.globalAlpha = M.footerTrackTextAlpha;
-    ctx.fillText(truncateText(ctx, segment, remaining), cursor, M.footerBaseline);
+    if (layout.inline) {
+      ctx.font = fontSpec("classic", layout.title.fontSize, 700, fontModes);
+      const titleWidth = ctx.measureText(state.document.track.title).width;
+      ctx.font = fontSpec("classic", layout.artists.fontSize, 500, fontModes);
+      const artists = State.displayArtists(state.document.track);
+      if (artists) ctx.fillText(state.document.track.title ? (rtl ? `${artists} · ` : ` · ${artists}`) : artists,
+        cursor + (rtl ? -titleWidth : titleWidth), M.footerBaseline);
+    } else {
+      drawMetadataRows(ctx, layout.artists, cursor, layout.artistsY, fontModes);
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -861,10 +905,11 @@
 
   function renderToCanvas(canvas, state, resources, options) {
     if (!state || !state.document) throw new TypeError("editor state is required");
-    const metrics = resolveTemplate(state.template);
+    const baseMetrics = resolveTemplate(state.template);
     const dimensions = prepareCanvas(canvas, options && options.scale);
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("2D canvas is unavailable");
+    const metrics = metadataLayout(ctx, state, resources, baseMetrics);
     ctx.setTransform(dimensions.scale, 0, 0, dimensions.scale, 0, 0);
     ctx.clearRect(0, 0, metrics.logicalSize, metrics.logicalSize);
     ctx.imageSmoothingEnabled = true;
@@ -883,13 +928,15 @@
       );
     });
     drawFooter(ctx, state, resources, metrics);
-    return { dimensions, lyricsLayout };
+    return { dimensions, lyricsLayout, metadata: metrics };
   }
 
   return Object.freeze({
     LAYOUT,
     TEMPLATES,
     resolveTemplate,
+    fitMetadata,
+    metadataLayout,
     FONT_FAMILIES,
     outputDimensions,
     prepareCanvas,

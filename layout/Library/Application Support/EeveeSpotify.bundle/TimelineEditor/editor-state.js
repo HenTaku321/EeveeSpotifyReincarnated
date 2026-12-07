@@ -62,9 +62,9 @@
       const timestamps = [];
       let remainder = line;
       while (true) {
-        const match = /^\[(\d{2,}):([0-5]\d)(?:\.(\d{2}|\d{3}))?\]/.exec(remainder);
+        const match = /^\[(\d+):([0-5]\d)(?:\.(\d{1,3}))?\]/.exec(remainder);
         if (!match) break;
-        const fractionMs = !match[3] ? 0 : Number(match[3]) * (match[3].length === 2 ? 10 : 1);
+        const fractionMs = !match[3] ? 0 : Number(match[3]) * (match[3].length === 1 ? 100 : match[3].length === 2 ? 10 : 1);
         timestamps.push((Number(match[1]) * 60 + Number(match[2])) * 1000 + fractionMs);
         remainder = remainder.slice(match[0].length);
       }
@@ -242,7 +242,7 @@
     const response = clone(payload.lyrics);
     if (!response.lyrics || typeof response.lyrics !== "object") throw new Error("歌词正文缺失");
     const lines = Array.isArray(response.lyrics.lines) ? response.lyrics.lines : [];
-    if (!lines.length) throw new Error("当前曲目没有可编辑歌词");
+    if (!lines.length && response.noLyrics !== true) throw new Error("当前曲目没有可编辑歌词");
     response.lyrics.lines = lines.map((sourceLine) => {
       const line = normalizeLine(sourceLine, true);
       delete line.base;
@@ -269,6 +269,7 @@
       selectedIndex: 0,
       cueEnabled: false,
       cueWordMode: false,
+      pendingSmartCopy: null,
       player: { positionMs: 0, durationMs: 0, isPlaying: false, trackId: document.track.trackId },
     };
   }
@@ -311,6 +312,183 @@
       allowEmptyWords: current.allowEmptyWords === true && !changesWords,
     };
     return true;
+  }
+
+  function smartCopyRange(linesLength, startValue, endValue, label) {
+    const start = Number(startValue);
+    const end = Number(endValue);
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end >= linesLength) {
+      throw new RangeError(`${label}无效`);
+    }
+    return { start, end, count: end - start + 1 };
+  }
+
+  function smartCopyOffset(value, anchorMs, zeroSentinel) {
+    const normalized = validMilliseconds(value);
+    if (!normalized) return null;
+    if (zeroSentinel && normalized === "0") return { kind: "zero" };
+    return { kind: "offset", value: Number(normalized) - anchorMs };
+  }
+
+  function smartCopyTemplate(state, sourceRange) {
+    const sourceLines = lines(state).slice(sourceRange.start, sourceRange.end + 1);
+    const anchorRaw = validMilliseconds(sourceLines[0]?.startTimeMs);
+    if (!anchorRaw) throw new Error("源段首行缺少有效 start");
+    const anchorMs = Number(anchorRaw);
+    let previousStart = anchorMs;
+    return sourceLines.map((line, offset) => {
+      const startRaw = validMilliseconds(line.startTimeMs);
+      if (!startRaw) throw new Error(`源段第 ${offset + 1} 行缺少有效 start`);
+      const startMs = Number(startRaw);
+      if (startMs < anchorMs || startMs < previousStart) throw new Error("源段 start 时间必须按顺序递增");
+      previousStart = startMs;
+      const sourceTokens = cueTokens(viewLine(state, sourceRange.start + offset).base);
+      const syllables = normalizeSyllables(line.syllables);
+      const completeSyllables = syllables.length > 0
+        && syllables.length === sourceTokens.length
+        && syllables.every((item) => Boolean(item.timeMs));
+      return {
+        startOffsetMs: startMs - anchorMs,
+        end: smartCopyOffset(line.endTimeMs, anchorMs, true),
+        sourceTokenCount: sourceTokens.length,
+        syllables: completeSyllables
+          ? syllables.map((item) => ({ offsetMs: Number(item.timeMs) - anchorMs }))
+          : [],
+      };
+    });
+  }
+
+  function normalizePendingSmartCopy(value, lineCount) {
+    if (value == null) return null;
+    if (!value || typeof value !== "object") throw new Error("歌词草稿智能复制状态无效");
+    const mode = asText(value.mode).trim().toLowerCase();
+    const targetStart = Number(value.targetStart);
+    const targetEnd = Number(value.targetEnd);
+    const documentLineCount = Number(value.documentLineCount);
+    const rows = Array.isArray(value.rows) ? value.rows : [];
+    if (!["copy", "template"].includes(mode)
+      || !Number.isInteger(targetStart) || !Number.isInteger(targetEnd)
+      || targetStart < 0 || targetEnd < targetStart || targetEnd >= lineCount
+      || documentLineCount !== lineCount || rows.length !== targetEnd - targetStart + 1) {
+      throw new Error("歌词草稿智能复制状态无效");
+    }
+    const normalizedRows = rows.map((row) => {
+      const startOffsetMs = Number(row?.startOffsetMs);
+      const sourceTokenCount = Number(row?.sourceTokenCount);
+      if (!Number.isSafeInteger(startOffsetMs) || startOffsetMs < 0 || startOffsetMs > 86_400_000
+        || !Number.isSafeInteger(sourceTokenCount) || sourceTokenCount < 0) {
+        throw new Error("歌词草稿智能复制时间模板无效");
+      }
+      let end = null;
+      if (row?.end != null) {
+        if (row.end.kind === "zero") end = { kind: "zero" };
+        else if (row.end.kind === "offset" && Number.isSafeInteger(Number(row.end.value))) {
+          end = { kind: "offset", value: Number(row.end.value) };
+        } else throw new Error("歌词草稿智能复制 end 模板无效");
+      }
+      const syllables = Array.isArray(row?.syllables) ? row.syllables.map((item) => {
+        const offsetMs = Number(item?.offsetMs);
+        if (!Number.isSafeInteger(offsetMs) || offsetMs < -86_400_000 || offsetMs > 86_400_000) {
+          throw new Error("歌词草稿智能复制逐词模板无效");
+        }
+        return { offsetMs };
+      }) : [];
+      return { startOffsetMs, end, sourceTokenCount, syllables };
+    });
+    return { mode, targetStart, targetEnd, documentLineCount, rows: normalizedRows };
+  }
+
+  function prepareSmartCopy(state, options) {
+    if (!state?.document || !Array.isArray(lines(state))) throw new Error("当前歌词文档无效");
+    if (state.pendingSmartCopy) throw new Error("请先完成当前智能复制段的首行打点");
+    const mode = asText(options?.mode).trim().toLowerCase();
+    if (!["copy", "template"].includes(mode)) throw new Error("智能复制模式无效");
+    const source = smartCopyRange(lines(state).length, options?.sourceStart, options?.sourceEnd, "源范围");
+    const rows = smartCopyTemplate(state, source);
+    let targetStart;
+    let targetEnd;
+
+    if (mode === "copy") {
+      const insertAfter = Number(options?.insertAfter);
+      if (!Number.isInteger(insertAfter) || insertAfter < 0 || insertAfter >= lines(state).length) {
+        throw new RangeError("插入目标无效");
+      }
+      const copies = lines(state).slice(source.start, source.end + 1).map((line) => ({
+        startTimeMs: "",
+        endTimeMs: "",
+        words: asText(line.words),
+        syllables: normalizeSyllables(line.syllables).map((item) => ({ ...item, timeMs: "" })),
+        allowEmptyWords: line.allowEmptyWords === true,
+      }));
+      targetStart = insertAfter + 1;
+      lines(state).splice(targetStart, 0, ...copies);
+      targetEnd = targetStart + copies.length - 1;
+    } else {
+      const target = smartCopyRange(lines(state).length, options?.targetStart, options?.targetEnd, "目标范围");
+      if (target.count !== source.count) throw new Error("源段和目标段行数必须一致");
+      targetStart = target.start;
+      targetEnd = target.end;
+    }
+
+    state.pendingSmartCopy = normalizePendingSmartCopy({
+      mode,
+      targetStart,
+      targetEnd,
+      documentLineCount: lines(state).length,
+      rows,
+    }, lines(state).length);
+    state.selectedIndex = targetStart;
+    return { mode, targetStart, targetEnd, lineCount: rows.length };
+  }
+
+  function shiftedSmartCopyTime(anchorMs, offsetMs, label) {
+    const shifted = anchorMs + Number(offsetMs);
+    if (!Number.isSafeInteger(shifted) || shifted < 0 || shifted > 86_400_000) {
+      throw new RangeError(`${label}超出有效时间范围`);
+    }
+    return String(shifted);
+  }
+
+  function isSmartCopyAnchor(state, index) {
+    return Boolean(state?.pendingSmartCopy && Number(index) === state.pendingSmartCopy.targetStart);
+  }
+
+  function applySmartCopyAnchor(state, index, anchorValue) {
+    const pending = normalizePendingSmartCopy(state?.pendingSmartCopy, lines(state).length);
+    if (!pending) throw new Error("当前没有等待打点的智能复制段");
+    if (Number(index) !== pending.targetStart) throw new Error("请在智能复制段首行设置新时间点");
+    const anchorRaw = validMilliseconds(anchorValue);
+    if (!anchorRaw) throw new Error("智能复制的新锚点无效");
+    const anchorMs = Number(anchorRaw);
+    const warnings = [];
+    const patches = pending.rows.map((row, offset) => {
+      const targetIndex = pending.targetStart + offset;
+      const targetTokens = cueTokens(viewLine(state, targetIndex).base);
+      const startTimeMs = shiftedSmartCopyTime(anchorMs, row.startOffsetMs, "智能复制 start");
+      const endTimeMs = row.end == null ? ""
+        : row.end.kind === "zero" ? "0"
+          : shiftedSmartCopyTime(anchorMs, row.end.value, "智能复制 end");
+      let syllables = [];
+      if (row.syllables.length) {
+        if (targetTokens.length === row.sourceTokenCount && row.syllables.length === targetTokens.length) {
+          syllables = row.syllables.map((item, tokenIndex) => ({
+            index: tokenIndex,
+            timeMs: shiftedSmartCopyTime(anchorMs, item.offsetMs, "智能复制逐词时间"),
+            text: targetTokens[tokenIndex],
+          }));
+        } else warnings.push(targetIndex + 1);
+      }
+      return { startTimeMs, endTimeMs, syllables };
+    });
+
+    patches.forEach((patch, offset) => applyLine(state, pending.targetStart + offset, patch));
+    state.pendingSmartCopy = null;
+    return {
+      mode: pending.mode,
+      targetStart: pending.targetStart,
+      targetEnd: pending.targetEnd,
+      warnings,
+    };
   }
 
   function addLine(state, index) {
@@ -358,6 +536,8 @@
     const replacement = normalizeImportedLines(importedLines, true);
     state.document.lyrics.lyrics.lines = replacement;
     state.document.lyrics.lyrics.syncType = "LINE_SYNCED";
+    delete state.document.lyrics.noLyrics;
+    delete state.document.lyrics.reason;
     state.selectedIndex = 0;
     return true;
   }
@@ -372,7 +552,15 @@
     response.lyrics.syncType = "LINE_SYNCED";
     response.lyrics.lines = replacement;
     response.lyrics.previewLines = replacement.slice(0, 4).map((line) => clone(line));
-    return { track: clone(state.document.track), lyrics: response };
+    return {
+      track: clone(state.document.track), lyrics: response,
+      ...(isNewLyricsDocument(state) ? { createOnly: true } : {}),
+    };
+  }
+
+  function isNewLyricsDocument(state) {
+    // Must match the missing-record sentinel returned by browser-host.js.
+    return state?.document?.hash === "0".repeat(64);
   }
 
   function validateTranslationResponse(payload) {
@@ -533,8 +721,9 @@
     return true;
   }
 
-  function toSavePayload(state) {
+  function toSavePayload(state, options = {}) {
     const response = clone(state.document.lyrics);
+    if (options.markStatic === true) response.static = true;
     response.lyrics.lines = lines(state).map((line) => ({
       startTimeMs: validMilliseconds(line.startTimeMs),
       words: asText(line.words),
@@ -553,6 +742,7 @@
 
   function validateForSave(state) {
     if (!state || !state.document || !lines(state).length) return "歌词至少需要一行";
+    if (state.pendingSmartCopy) return "智能复制段等待首行打点，完成后才能保存";
     if (!/^[0-9a-f]{64}$/i.test(asText(state.document.hash).trim())) return "原始歌词 hash 无效";
     const selectedSyncType = asText(state.document.lyrics.lyrics.syncType).trim().toUpperCase();
     const syncType = ["UNSYNCED", "LINE_SYNCED", "SYLLABLE_SYNCED"].includes(selectedSyncType)
@@ -580,6 +770,7 @@
       selectedIndex: state.selectedIndex,
       cueEnabled: Boolean(state.cueEnabled),
       cueWordMode: Boolean(state.cueWordMode),
+      pendingSmartCopy: state.pendingSmartCopy ? clone(state.pendingSmartCopy) : null,
     };
     const serialized = JSON.stringify(snapshot);
     if (utf8ByteLength(serialized) > MAX_DOCUMENT_BYTES) throw new RangeError("歌词草稿超过大小限制");
@@ -600,6 +791,7 @@
     state.selectedIndex = Math.max(0, Math.min(lines(state).length - 1, Number(snapshot.selectedIndex) || 0));
     state.cueEnabled = snapshot.cueEnabled === true;
     state.cueWordMode = snapshot.cueWordMode === true;
+    state.pendingSmartCopy = normalizePendingSmartCopy(snapshot.pendingSmartCopy, lines(state).length);
     return state;
   }
 
@@ -732,11 +924,15 @@
     moveSelection,
     viewLine,
     applyLine,
+    prepareSmartCopy,
+    applySmartCopyAnchor,
+    isSmartCopyAnchor,
     addLine,
     removeLine,
     setSyncType,
     replaceLinesFromLRC,
     createTranslationCandidate,
+    isNewLyricsDocument,
     validateTranslationResponse,
     replaceLyricsFromTranslation,
     createRetranslationRequest,

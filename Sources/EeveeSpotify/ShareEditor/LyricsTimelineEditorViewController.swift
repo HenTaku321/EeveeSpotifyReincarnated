@@ -21,6 +21,8 @@ final class LyricsTimelineEditorViewController: UIViewController, WKNavigationDe
     private static let maximumDraftBytes = 8 * 1024 * 1024
     private static let draftVersion = 2
 
+    private let nativeControls = LyricsNativeControlsViewController(mode: .timeline)
+    private let requestedTrack: LyricsShareEditorTrackCandidate?
     private let webView: WKWebView
     private let bridge: LyricsTimelineEditorBridge
     private let statusLabel = UILabel()
@@ -45,13 +47,15 @@ final class LyricsTimelineEditorViewController: UIViewController, WKNavigationDe
     private var previousInteractivePopEnabled: Bool?
     private var statusIndexObserver: NSObjectProtocol?
 
-    init() {
+    init(track: LyricsShareEditorTrackCandidate? = nil) {
+        self.requestedTrack = track
         let bridge = LyricsTimelineEditorBridge(delegate: nil)
         let contentController = WKUserContentController()
         contentController.add(bridge, name: "timelineEditor")
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController = contentController
+        contentController.addUserScript(WKUserScript(source: "window.__LYRICS_NATIVE_HOST__ = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         self.bridge = bridge
         self.webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
@@ -65,7 +69,8 @@ final class LyricsTimelineEditorViewController: UIViewController, WKNavigationDe
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "歌词内容与时间轴"
-        view.backgroundColor = .systemBackground
+        overrideUserInterfaceStyle = .dark
+        view.backgroundColor = LyricsNativeTheme.background
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .close,
             target: self,
@@ -87,6 +92,20 @@ final class LyricsTimelineEditorViewController: UIViewController, WKNavigationDe
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
+        addChild(nativeControls)
+        nativeControls.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(nativeControls.view)
+        nativeControls.didMove(toParent: self)
+        nativeControls.send = { [weak self] message in
+            guard let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
+            self?.webView.evaluateJavaScript("window.LyricsNativeHost.command(\(json));", completionHandler: nil)
+        }
+        NSLayoutConstraint.activate([
+            nativeControls.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            nativeControls.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            nativeControls.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            nativeControls.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        ])
         configureStatusView()
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -162,6 +181,10 @@ final class LyricsTimelineEditorViewController: UIViewController, WKNavigationDe
         let requestID = message["requestId"] as? String
 
         switch command {
+        case "nativeState":
+            nativeControls.update(message["snapshot"] as? [String: Any] ?? [:])
+        case "nativeResult":
+            nativeControls.receive(message)
         case "getPlayerState":
             pushPlayerSnapshot()
         case "seek":
@@ -281,7 +304,7 @@ final class LyricsTimelineEditorViewController: UIViewController, WKNavigationDe
     private func beginTrackLoad() {
         guard documentLoaded else { return }
         do {
-            let candidate = try LyricsShareEditorTrackResolver.currentCandidate()
+            let candidate = try requestedTrack ?? LyricsShareEditorTrackResolver.currentCandidate()
             if candidate.album.isEmpty {
                 showStatus("当前播放器未提供专辑名，请补全后继续。", retryEnabled: false)
                 promptForAlbum(candidate)
@@ -356,6 +379,14 @@ final class LyricsTimelineEditorViewController: UIViewController, WKNavigationDe
         }
         guard (200..<300).contains(http.statusCode) else {
             let reason = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["reason"] as? String
+            if http.statusCode == 404 && reason == "not-found" {
+                activeHash = String(repeating: "0", count: 64)
+                do { try inject(document: ["ok": true, "source": "empty", "hash": activeHash,
+                    "track": ["trackId": track.trackId, "title": track.title, "artist": track.artist, "album": track.album],
+                    "lyrics": ["noLyrics": true, "reason": "not-found", "lyrics": ["syncType": "UNSYNCED", "lines": []]]], track: track) }
+                catch { showError(error.localizedDescription) }
+                return
+            }
             showError(reason == "not-found" ? "GitHub 缓存中没有当前曲目的歌词。" : "歌词服务返回 HTTP \(http.statusCode)。")
             return
         }

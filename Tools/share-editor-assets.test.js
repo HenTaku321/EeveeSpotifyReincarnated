@@ -344,7 +344,8 @@ test("iOS keeps its poster geometry while shared editor behavior stays mirrored"
   const app = fs.readFileSync(path.join(SHARE_BUNDLE, "app.js"), "utf8");
   const state = fs.readFileSync(path.join(SHARE_BUNDLE, "editor-state.js"), "utf8");
   const html = fs.readFileSync(path.join(SHARE_BUNDLE, "index.html"), "utf8");
-  assert.match(renderer, /poster:\s*Object\.freeze\(\{[\s\S]*lyricsInset:\s*30,[\s\S]*lyricMaxSize:\s*24,/);
+  assert.equal(ShareRenderer.resolveTemplate("poster", "ios").lyricsInset, 30);
+  assert.equal(ShareRenderer.resolveTemplate("poster", "ios").lyricMaxSize, 24);
   assert.match(renderer, /state\.showTranslations === false/);
   assert.match(app, /pendingState \|\| pendingDocument \|\| LOADING_DOCUMENT/);
   assert.match(app, /this\.loadDocument\(payload, \{ positionMs: bootstrap\.positionMs \}\)/);

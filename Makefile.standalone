@@ -12,16 +12,11 @@ MITMLyricsStudio_SWIFTFLAGS = -ISources/MITMLyricsStudioC/include -Osize -DMITM_
 ifeq ($(MITM_MOTION_ARTWORK_DIAGNOSTICS),1)
 MITMLyricsStudio_SWIFTFLAGS += -DMITM_MOTION_ARTWORK_DIAGNOSTICS
 endif
-MITMLyricsStudio_FRAMEWORKS = WebKit Photos MediaPlayer ImageIO AVFoundation
+MITMLyricsStudio_FRAMEWORKS = WebKit Photos MediaPlayer ImageIO AVFoundation JavaScriptCore
 MITMLyricsStudio_CFLAGS = -fobjc-arc -ISources/MITMLyricsStudioC/include -Os
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
 internal-stage::
 	mkdir -p "$(THEOS_STAGING_DIR)/Library/Application Support/MITMLyricsStudio.bundle"
-	rm -rf "$(THEOS_STAGING_DIR)/Library/Application Support/MITMLyricsStudio.bundle/ShareEditor"
-	rm -rf "$(THEOS_STAGING_DIR)/Library/Application Support/MITMLyricsStudio.bundle/TimelineEditor"
-	cp -R "layout/Library/Application Support/EeveeSpotify.bundle/ShareEditor" \
-		"$(THEOS_STAGING_DIR)/Library/Application Support/MITMLyricsStudio.bundle/ShareEditor"
-	cp -R "layout/Library/Application Support/EeveeSpotify.bundle/TimelineEditor" \
-		"$(THEOS_STAGING_DIR)/Library/Application Support/MITMLyricsStudio.bundle/TimelineEditor"
+	python3 Tools/stage-native-assets.py "$(THEOS_STAGING_DIR)/Library/Application Support/MITMLyricsStudio.bundle"

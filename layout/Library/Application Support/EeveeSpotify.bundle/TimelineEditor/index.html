@@ -7,6 +7,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./tokens.css">
   <link rel="stylesheet" href="./style.css">
+  <script src="./native-host.js"></script>
 </head>
 <body>
   <main class="timeline-app" id="timeline-app">
@@ -62,7 +63,7 @@
     <section class="workspace" data-mobile-view="current">
       <div class="current-panel" id="current-panel">
         <div class="panel-heading">
-          <h2>当前行 · <span id="current-index">第 1 行</span></h2>
+          <h2>当前行 · <span id="current-index">第 1 行</span><span class="smart-copy-pending-badge" id="smart-copy-pending-badge" hidden>待锚定</span></h2>
           <button class="ghost-button" id="next-line" type="button" title="快捷键 ↓ / 上一行 ↑"><span>下一行</span><span class="icon-slot icon-sm" data-icon="chevronRight"></span></button>
         </div>
         <label class="lyric-field"><span class="field-label">原文</span><textarea id="current-base" rows="2" dir="auto"></textarea></label>
@@ -82,6 +83,7 @@
         <div class="panel-heading">
           <h2>整首歌词 · <span id="line-count">0 行</span></h2>
           <div class="lines-heading-actions">
+            <button class="ghost-button" id="smart-copy-button" type="button"><span class="icon-slot icon-sm" data-icon="template"></span><span>智能复制</span></button>
             <button class="ghost-button" id="segments-button" type="button"><span class="icon-slot icon-sm" data-icon="clock"></span><span>片段跳过</span></button>
             <button class="ghost-button" id="retranslate-button" type="button"><span class="icon-slot icon-sm" data-icon="lyrics"></span><span>整首重译</span></button>
             <button class="ghost-button lrc-import-button" id="lrc-import-button" type="button"><span class="icon-slot icon-sm" data-icon="arrowUp"></span><span>导入 LRC</span></button>
@@ -105,6 +107,36 @@
     </nav>
   </main>
 
+  <dialog class="lrc-dialog smart-copy-dialog" id="smart-copy-dialog" aria-labelledby="smart-copy-title">
+    <form class="lrc-dialog-shell" method="dialog">
+      <header class="lrc-dialog-header">
+        <h2 id="smart-copy-title">智能复制</h2>
+        <button class="icon-button" id="smart-copy-close" type="submit" value="cancel" aria-label="关闭" title="关闭"><span class="icon-slot" data-icon="close"></span></button>
+      </header>
+      <div class="lrc-dialog-body smart-copy-body">
+        <div class="segmented smart-copy-modes" role="radiogroup" aria-label="智能复制模式">
+          <button type="button" role="radio" aria-checked="true" aria-pressed="true" data-smart-copy-mode="copy">复制段落</button>
+          <button type="button" role="radio" aria-checked="false" aria-pressed="false" data-smart-copy-mode="template">套用时间模板</button>
+        </div>
+        <div class="smart-copy-columns">
+          <section class="smart-copy-picker" aria-labelledby="smart-copy-source-title">
+            <header><h3 id="smart-copy-source-title">源段</h3><span id="smart-copy-source-summary">未选择</span></header>
+            <div class="smart-copy-list" id="smart-copy-source-list" role="listbox" aria-label="源歌词范围" aria-multiselectable="true"></div>
+          </section>
+          <section class="smart-copy-picker" aria-labelledby="smart-copy-target-title">
+            <header><h3 id="smart-copy-target-title">插入到</h3><span id="smart-copy-target-summary">未选择</span></header>
+            <div class="smart-copy-list" id="smart-copy-target-list" role="listbox" aria-label="目标歌词位置"></div>
+          </section>
+        </div>
+        <output class="retranslate-status" id="smart-copy-status" aria-live="polite"></output>
+      </div>
+      <footer class="lrc-dialog-actions smart-copy-actions">
+        <button class="ghost-button" id="smart-copy-cancel" type="submit" value="cancel">取消</button>
+        <button class="cue-button" id="smart-copy-confirm" type="button" disabled>准备打点</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog class="lrc-dialog" id="lrc-import-dialog" aria-labelledby="lrc-import-title">
     <form class="lrc-dialog-shell" method="dialog">
       <header class="lrc-dialog-header">
@@ -117,7 +149,8 @@
         <output class="lrc-import-summary" id="lrc-import-summary" aria-live="polite">等待粘贴</output>
         <ul class="lrc-import-errors" id="lrc-import-errors" aria-live="polite" hidden></ul>
       </div>
-      <footer class="lrc-dialog-actions">
+      <footer class="lrc-dialog-actions lrc-import-actions">
+        <output class="lrc-import-status" id="lrc-import-status" aria-live="polite" aria-atomic="true" hidden></output>
         <button class="ghost-button" id="lrc-import-cancel" type="submit" value="cancel">取消</button>
         <button class="cue-button" id="lrc-import-confirm" type="button" disabled>替换歌词</button>
         <button id="lrc-import-translate" type="button" disabled>提交翻译并替换歌词</button>

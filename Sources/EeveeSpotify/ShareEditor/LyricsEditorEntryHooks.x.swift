@@ -386,6 +386,9 @@ class LyricsSingalongFullscreenEditorEntryHook: ClassHook<UIViewController> {
 
 @discardableResult
 func activateLyricsEditorEntries() -> Bool {
+#if MITM_LYRICS_STANDALONE
+    return activateNativeClassicalIntegration()
+#else
     let cardClass = NSClassFromString("Lyrics_CardElementImpl.CardHeaderView")
     let fullscreenClass = NSClassFromString(
         "Lyrics_FullscreenElementPageImpl.FullscreenElementViewController"
@@ -440,4 +443,5 @@ func activateLyricsEditorEntries() -> Bool {
     return lyricsEditorCardEntryGroupActivated
         && lyricsEditorFullscreenEntryGroupActivated
         && lyricsEditorSingalongEntryGroupActivated
+#endif
 }

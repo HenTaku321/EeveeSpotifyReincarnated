@@ -6,8 +6,9 @@ private let standaloneActivationRetryDelay: TimeInterval = 1
 
 private func scheduleStandaloneActivation(attempt: Int) {
     DispatchQueue.main.asyncAfter(deadline: .now() + standaloneActivationRetryDelay) {
-        let playerReady = activateStandalonePlayerHooks()
-        let entriesReady = activateLyricsEditorEntries()
+        let nativeReady = activateNativeClassicalIntegration()
+        let playerReady = nativeReady || activateStandalonePlayerHooks()
+        let entriesReady = nativeReady
         if playerReady && entriesReady {
             writeDebugLog("[Bootstrap] standalone hooks ready on attempt \(attempt)")
             return
@@ -27,7 +28,7 @@ private func scheduleStandaloneActivation(attempt: Int) {
 struct MITMLyricsStudio: Tweak {
     init() {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        guard version.hasPrefix("9.1.") else {
+        guard version.hasPrefix("9.1.") || version.hasPrefix("9.2.") else {
             writeDebugLog("[Bootstrap] unsupported Spotify version \(version)")
             return
         }

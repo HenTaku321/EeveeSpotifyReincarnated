@@ -81,6 +81,7 @@
   let mountedController = null;
   let pendingDocument = null;
   let pendingState = null;
+
   let sourceLogoOverrides = Object.freeze({});
 
   function sourceLogoURL(variant) {
@@ -512,6 +513,7 @@
       this.history = State.createHistory(State.createEditorState(documentInput));
       this.resources = { background: null, cover: null, sourceLogo: null, stickers: new Map() };
       this.renderGeneration = 0;
+      this.loadGeneration = 0;
       this.gesture = null;
       this.inspectorResizeGesture = null;
       this.intermediateInspectorSize = INTERMEDIATE_INSPECTOR_DEFAULT_SIZE;
@@ -760,6 +762,7 @@
       if (options && options.rebuildLyrics) this.renderLyricsList();
       this.syncControls();
       this.scheduleCanvasRender(this.history.state);
+      root.dispatchEvent?.(new CustomEvent("lyrics-native-change"));
     }
 
     renderLyricsList() {
@@ -866,7 +869,7 @@
       const selected = state.selectedLineIndices.length;
       this.elements.selectionLimit.textContent = `${selected} / ${State.MAX_SELECTED_LINES}`;
       this.elements.selectionLimit.classList.toggle("is-full", selected >= State.MAX_SELECTED_LINES);
-      const trackLabel = `${state.document.track.title} · ${state.document.track.artist}`;
+      const trackLabel = `${state.document.track.title} · ${State.displayArtists(state.document.track)}`;
       this.elements.trackName.textContent = trackLabel;
       this.elements.trackSummary.textContent = trackLabel;
       this.elements.undoButton.disabled = !this.history.canUndo;
@@ -1092,6 +1095,7 @@
     setStatus(message, error) {
       this.elements.statusOutput.textContent = message || "";
       this.elements.statusOutput.classList.toggle("is-error", Boolean(error));
+      root.dispatchEvent?.(new CustomEvent("lyrics-native-change"));
     }
 
     openSourceDialog() {
@@ -1214,12 +1218,16 @@
         return false;
       }
       this.setStatus("正在载入当前曲目…");
+      const generation = ++this.loadGeneration;
       try {
         const payload = await this.gateway.fetchFromServer({ track }, token);
+        if (generation !== this.loadGeneration) return false;
+        payload.track = { ...(payload.track || track), artists: State.normalizeArtists(track.artists, track.artist) };
         const coverDataURL = String(bootstrap.coverDataURL || "");
         if (coverDataURL) {
           State.validateImageDataURL(coverDataURL);
-          payload.track = { ...(payload.track || track), coverUrl: coverDataURL };
+          if (generation !== this.loadGeneration) return false;
+        payload.track = { ...(payload.track || track), coverUrl: coverDataURL };
         }
         this.loadDocument(payload, { positionMs: bootstrap.positionMs });
         this.setStatus("当前曲目已载入");
@@ -1232,7 +1240,7 @@
 
     handleBootstrapMessage(event) {
       const payload = event && event.data;
-      if (!payload || event.source !== root.parent || payload.type !== "mitm-lyrics-editor-bootstrap" || payload.mode !== "share") return;
+      if (!payload || event.source !== root.parent || !["https://xpui.app.spotify.com", "https://open.spotify.com", root.location.origin].includes(event.origin) || payload.type !== "mitm-lyrics-editor-bootstrap" || payload.mode !== "share") return;
       this.loadBootstrap(payload);
     }
 
@@ -1529,8 +1537,35 @@
   }
 
   const publicApi = {
-    setSourceLogos(sources) {
-      return setSourceLogos(sources);
+    setSourceLogos,
+    snapshot() {
+      if (!mountedController) return null;
+      const c = mountedController, state = c.history.state;
+      return { mode: "share", track: { ...state.document.track, coverUrl: undefined },
+        lines: state.document.lyrics.lines.map(line => ({ index: line.index, ...State.splitTranslation(State.selectedLineText(state, line.index)) })),
+        selectedLineIndices: state.selectedLineIndices, style: state.style, template: state.template,
+        showTranslations: state.showTranslations, activeStickerId: state.activeStickerId,
+        stickers: state.stickers.map(({ id, normalizedCenter, normalizedSize, rotation }) => ({ id, normalizedCenter, normalizedSize, rotation })),
+        canUndo: c.history.canUndo, canRedo: c.history.canRedo,
+        status: c.elements.statusOutput.textContent, error: c.elements.statusOutput.classList.contains("is-error") };
+    },
+    async command(message) {
+      if (!mountedController) throw new Error("editor is not mounted");
+      const c = mountedController;
+      switch (message.command) {
+        case "dispatch": c.execute(message.action, true); break;
+        case "undo": c.undo(); break;
+        case "redo": c.redo(); break;
+        case "export":
+          c.elements.exportResolution.value = String(resolveExportSpec(message.pixels).pixels);
+          await c.exportImage(message.action === "save" ? "save" : "share"); break;
+        case "project": return c.serializeState();
+        case "restore": return c.restoreState(message.serialized);
+        case "glyph": c.addGlyphSticker(String(message.glyph || "♪"), String(message.color || "#ffffff")); break;
+        case "artworkSticker": c.addTrackArtworkSticker(); break;
+        default: throw new Error("unsupported editor command");
+      }
+      return publicApi.snapshot();
     },
     loadDocument(document, options) {
       if (mountedController) return Promise.resolve(mountedController.loadDocument(document, options));

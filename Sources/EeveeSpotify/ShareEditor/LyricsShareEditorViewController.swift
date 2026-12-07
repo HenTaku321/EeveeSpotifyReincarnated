@@ -13,6 +13,8 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
         case unreadable
     }
 
+    private let nativeControls = LyricsNativeControlsViewController(mode: .share)
+    private let requestedTrack: LyricsShareEditorTrackCandidate?
     private let webView: WKWebView
     private let bridge: LyricsShareEditorBridge
     private let statusLabel = UILabel()
@@ -36,7 +38,8 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
     private var previousInteractivePopEnabled: Bool?
     private var statusIndexObserver: NSObjectProtocol?
 
-    init() {
+    init(track: LyricsShareEditorTrackCandidate? = nil) {
+        self.requestedTrack = track
         let bridge = LyricsShareEditorBridge(delegate: nil)
         let contentController = WKUserContentController()
         contentController.add(bridge, name: "shareEditor")
@@ -44,23 +47,8 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController = contentController
-        let nativeModeScript = """
-        (() => {
-          const hide = (selector) => {
-            const element = document.querySelector(selector);
-            if (element) {
-              element.hidden = true;
-              element.setAttribute('aria-hidden', 'true');
-            }
-          };
-          hide('#load-button');
-          hide('#project-menu-button');
-          hide('#project-input');
-          hide('label[for="project-input"]');
-        })();
-        """
         configuration.userContentController.addUserScript(
-            WKUserScript(source: nativeModeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+            WKUserScript(source: "window.__LYRICS_NATIVE_HOST__ = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
 
         self.bridge = bridge
@@ -75,8 +63,9 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "歌词编辑器"
-        view.backgroundColor = .systemBackground
+        title = "歌词分享"
+        overrideUserInterfaceStyle = .dark
+        view.backgroundColor = LyricsNativeTheme.background
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .close,
             target: self,
@@ -100,12 +89,21 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
 
+        addChild(nativeControls)
+        nativeControls.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(nativeControls.view)
+        nativeControls.didMove(toParent: self)
+        nativeControls.send = { [weak self] message in self?.sendNativeCommand(message) }
         configureStatusView()
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             webView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            webView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+            webView.heightAnchor.constraint(equalTo: view.safeAreaLayoutGuide.heightAnchor, multiplier: 0.53),
+            nativeControls.view.topAnchor.constraint(equalTo: webView.bottomAnchor),
+            nativeControls.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            nativeControls.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            nativeControls.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
 
         guard let indexURL = BundleHelper.shared.shareEditorIndexURL,
@@ -182,6 +180,10 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
               let command = message["command"] as? String else { return }
 
         switch command {
+        case "nativeState":
+            nativeControls.update(message["snapshot"] as? [String: Any] ?? [:])
+        case "nativeResult":
+            nativeControls.receive(message)
         case "close":
             closeEditor()
         case "exportPng":
@@ -310,7 +312,7 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
     private func beginTrackLoad() {
         guard documentLoaded else { return }
         do {
-            let candidate = try LyricsShareEditorTrackResolver.currentCandidate()
+            let candidate = try requestedTrack ?? LyricsShareEditorTrackResolver.currentCandidate()
             if candidate.album.isEmpty {
                 showStatus("当前播放器未提供专辑名，请补全后继续。", retryEnabled: false)
                 promptForAlbum(candidate)
@@ -446,6 +448,9 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
                   matchesIdentity(returnedTrack["album"], track.album) else {
                 throw LyricsShareEditorError.invalidResponse("歌词服务返回的曲目身份与当前歌曲不一致。")
             }
+            var displayTrack = returnedTrack
+            displayTrack["artists"] = track.artists
+            object["track"] = displayTrack
             if let artworkDataURL = LyricsShareEditorTrackResolver.currentArtworkDataURL(matching: track) {
                 try finishLyricsDocument(
                     object,
@@ -475,6 +480,13 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
         } catch {
             showError(error.localizedDescription)
         }
+    }
+
+    private func sendNativeCommand(_ message: [String: Any]) {
+        guard JSONSerialization.isValidJSONObject(message),
+              let data = try? JSONSerialization.data(withJSONObject: message),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.LyricsNativeHost.command(\(json));", completionHandler: nil)
     }
 
     private func finishLyricsDocument(_ source: [String: Any], track: LyricsShareEditorTrack,
@@ -553,6 +565,7 @@ final class LyricsShareEditorViewController: UIViewController, WKNavigationDeleg
                   && project.document && project.document.track
                   && project.document.track.trackId === editorDocument.track.trackId) {
                 project.document.track.coverUrl = editorDocument.track.coverUrl;
+                project.document.track.artists = editorDocument.track.artists;
               }
               window.ShareEditor.restoreState(project);
             } catch (error) {
