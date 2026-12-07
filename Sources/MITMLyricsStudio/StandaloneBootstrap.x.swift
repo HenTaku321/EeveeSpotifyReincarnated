@@ -7,7 +7,9 @@ private let standaloneActivationRetryDelay: TimeInterval = 1
 private func scheduleStandaloneActivation(attempt: Int) {
     DispatchQueue.main.asyncAfter(deadline: .now() + standaloneActivationRetryDelay) {
         let nativeReady = activateNativeClassicalIntegration()
-        let playerReady = nativeReady || activateStandalonePlayerHooks()
+        // Native menu readiness does not provide the stateful player used for
+        // precise timing/seek. Always install that hook, even on 9.2.x.
+        let playerReady = activateStandalonePlayerHooks(observingNatively: nativeReady)
         let entriesReady = nativeReady
         if playerReady && entriesReady {
             writeDebugLog("[Bootstrap] standalone hooks ready on attempt \(attempt)")

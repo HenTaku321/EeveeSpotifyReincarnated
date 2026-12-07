@@ -21,6 +21,8 @@ func activateNativeClassicalIntegration() -> Bool {
         var candidate: LyricsShareEditorTrackCandidate?
         if let current = try? LyricsShareEditorTrackResolver.currentCandidate(), current.trackId == id { candidate = current }
         if candidate == nil { candidate = LyricsShareEditorTrackCandidate(trackId: id, title: values["title"] as? String ?? "", artist: values["artist"] as? String ?? "", album: values["album"] as? String ?? "", artists: values["artists"] as? [String] ?? []) }
+        let menuArtists = values["artists"] as? [String] ?? []
+        if menuArtists.count > (candidate?.artists.count ?? 0) { candidate?.artists = menuArtists }
         func open(_ track: LyricsShareEditorTrackCandidate?) {
             let editor: UIViewController = action == "share" ? LyricsShareEditorViewController(track: track) : LyricsTimelineEditorViewController(track: track)
             let navigation = UINavigationController(rootViewController: editor); navigation.modalPresentationStyle = .fullScreen

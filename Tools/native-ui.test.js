@@ -25,3 +25,12 @@ test('network transport keeps credentials in native headers, never reads cookies
  assert.doesNotMatch(s,/setObject\(config.token/);
  const c=read('Sources/MITMLyricsStudioC/NativeSpotifyHost.m');assert.doesNotMatch(c,/@"Cookie"/);
 });
+
+test('native menus cannot short circuit the stateful clock hook or drop observed artist credits',()=>{
+ const boot=read('Sources/MITMLyricsStudio/StandaloneBootstrap.x.swift');
+ assert.match(boot,/let playerReady = activateStandalonePlayerHooks\(observingNatively: nativeReady\)/);
+ const player=read('Sources/MITMLyricsStudio/StandalonePlayerHooks.x.swift');
+ assert.match(player,/if !observingNatively && !standaloneObserverHookActivated/);
+ assert.match(player,/return \(observingNatively \|\| standaloneObserverHookActivated\) && standaloneStatefulPlayerHookActivated/);
+ assert.match(read('Sources/EeveeSpotify/ShareEditor/LyricsTimelinePlayerBridge.swift'),/artists: LyricsShareEditorTrackResolver.displayArtists/);
+});

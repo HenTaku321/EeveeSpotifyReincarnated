@@ -301,7 +301,8 @@ final class LyricsTimelinePlayerBridge {
                 metadataValue(in: metadata, keys: [
                     "album", "album_name", "album_title", "albumName", "albumTitle", "context_album_name"
                 ])
-            ]) ?? ""
+            ]) ?? "",
+            artists: LyricsShareEditorTrackResolver.displayArtists(metadata: metadata, fallback: "", observed: [])
         )
     }
 

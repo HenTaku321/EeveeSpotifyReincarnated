@@ -57,8 +57,8 @@ private var standaloneObserverHookActivated = false
 private var standaloneStatefulPlayerHookActivated = false
 
 @discardableResult
-func activateStandalonePlayerHooks() -> Bool {
-    if !standaloneObserverHookActivated {
+func activateStandalonePlayerHooks(observingNatively: Bool = false) -> Bool {
+    if !observingNatively && !standaloneObserverHookActivated {
         if let serviceClass = NSClassFromString("SPTPlayerServiceImplementation"),
            class_getInstanceMethod(serviceClass, NSSelectorFromString("addPlayerObserver:")) != nil {
             StandalonePlayerObserverGroup().activate()
@@ -85,7 +85,7 @@ func activateStandalonePlayerHooks() -> Bool {
         }
     }
 
-    return standaloneObserverHookActivated && standaloneStatefulPlayerHookActivated
+    return (observingNatively || standaloneObserverHookActivated) && standaloneStatefulPlayerHookActivated
 }
 
 private func methodReturnType(_ method: Method) -> String {

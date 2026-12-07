@@ -50,7 +50,7 @@ test("standalone target owns runtime, player observation and C invocation helper
   assert.match(hooks, /SPTPlayerServiceImplementation/);
   assert.match(hooks, /provideStatefulPlayerWithFeatureIdentifier:/);
   assert.match(hooks, /LyricsTimelinePlayerBridge\.shared\.capture/);
-  assert.match(bootstrap, /activateStandalonePlayerHooks\(\)/);
+  assert.match(bootstrap, /activateStandalonePlayerHooks\(observingNatively: nativeReady\)/);
   assert.match(bootstrap, /activateNativeClassicalIntegration\(\)/);
   assert.doesNotMatch(bootstrap, /activateLyricsEditorEntries\(\)/);
   assert.match(cBridge, /EeveeSBInvokeSeekDouble/);
