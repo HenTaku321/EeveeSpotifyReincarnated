@@ -6,6 +6,10 @@ static MITMNativeMenuHandler menuCallback;
 static MITMNativePlayerHandler playerCallback;
 static MITMNativeLibraryHandler libraryCallback;
 static __weak id currentPlayer;
+static __weak id currentStatefulPlayer;
+static void (*originalStatefulObserver)(id, SEL, id);
+static void (*originalStatefulChanged)(id, SEL, id, id);
+static BOOL statefulInstalled;
 static NSMutableDictionary<NSString *, NSString *> *spotifyHeaders;
 static id (*originalTrackMenu)(id, SEL, id, id, id, BOOL, id, id, id, id, id, id, id, id, id, id);
 static id (*originalHeaderMenu)(id, SEL, id, id, NSInteger, id, id, id, id, id, id);
@@ -105,6 +109,19 @@ static void addObserver(id self, SEL cmd, id observer) {
         originalAddObserver(self,cmd,playerObserver);
     }
 }
+// 9.2.6 no longer exposes provideStatefulPlayerWithFeatureIdentifier:.
+// Capture the verified stateful controller through its ObjC observer methods.
+static void statefulObserver(id self, SEL cmd, id observer) {
+    currentStatefulPlayer = self;
+    originalStatefulObserver(self,cmd,observer);
+}
+static void statefulChanged(id self, SEL cmd, id player, id state) {
+    originalStatefulChanged(self,cmd,player,state);
+    currentStatefulPlayer = self;
+    if (playerCallback) playerCallback(player,state);
+}
+id MITMSpotifyStatefulPlayer(void) { return currentStatefulPlayer; }
+BOOL MITMNativeStatefulHooksReady(void) { return statefulInstalled; }
 static void headerLayout(id self, SEL cmd) { originalHeaderLayout(self,cmd); if (libraryCallback) libraryCallback(self); }
 static void captureRequest(NSURLRequest *request) {
     NSString *host = request.URL.host.lowercaseString;
@@ -143,6 +160,14 @@ BOOL MITMInstallNativeSpotifyHooks(MITMNativeMenuHandler menuHandler, MITMNative
         originalAddObserver = (void *)replace(NSClassFromString(@"SPTEsperantoPlayer"),@"addPlayerObserver:",(IMP)addObserver,3);
         playerInstalled = originalAddObserver != NULL;
     }
+    if (!statefulInstalled) {
+        Class cls = NSClassFromString(@"NowPlaying_PlatformImpl.StatefulPlayerImplementation");
+        if (class_getInstanceMethod(cls,NSSelectorFromString(@"currentTrack")) && class_getInstanceMethod(cls,NSSelectorFromString(@"position"))) {
+            originalStatefulObserver = (void *)replace(cls,@"addObserver:",(IMP)statefulObserver,3);
+            originalStatefulChanged = (void *)replace(cls,@"player:stateDidChange:",(IMP)statefulChanged,4);
+            statefulInstalled = originalStatefulObserver != NULL && originalStatefulChanged != NULL;
+        }
+    }
     if (!libraryInstalled) {
         originalHeaderLayout = (void *)replace(NSClassFromString(@"YourLibrary_YourLibraryXImpl.YourLibraryHeaderView"),@"layoutSubviews",(IMP)headerLayout,2);
         libraryInstalled = originalHeaderLayout != NULL;
@@ -152,7 +177,7 @@ BOOL MITMInstallNativeSpotifyHooks(MITMNativeMenuHandler menuHandler, MITMNative
         originalDataTask = (void *)replace(NSURLSession.class,@"dataTaskWithRequest:completionHandler:",(IMP)dataTask,4);
         networkInstalled = originalDataTask != NULL;
     }
-    return menuInstalled && playerInstalled && libraryInstalled;
+    return menuInstalled && playerInstalled && libraryInstalled && statefulInstalled;
 }
 BOOL MITMPlayClassicalTracks(NSArray<NSString *> *uris, NSUInteger start, BOOL repeat) {
     id player = currentPlayer; SEL play = NSSelectorFromString(@"playContext:options:");

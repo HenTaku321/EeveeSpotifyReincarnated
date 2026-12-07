@@ -1,6 +1,7 @@
 import Foundation
 import ObjectiveC.runtime
 import Orion
+import MITMLyricsStudioC
 
 struct StandalonePlayerObserverGroup: HookGroup {}
 struct StandaloneStatefulPlayerGroup: HookGroup {}
@@ -69,6 +70,7 @@ func activateStandalonePlayerHooks(observingNatively: Bool = false) -> Bool {
         }
     }
 
+    if MITMNativeStatefulHooksReady() { standaloneStatefulPlayerHookActivated = true }
     if !standaloneStatefulPlayerHookActivated {
         let className = "NowPlaying_PlatformImpl.NowPlayingPlatformSwiftServiceImplementation"
         let selector = NSSelectorFromString("provideStatefulPlayerWithFeatureIdentifier:")

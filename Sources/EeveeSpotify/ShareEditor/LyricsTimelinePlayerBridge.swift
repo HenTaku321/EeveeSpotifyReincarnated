@@ -258,7 +258,11 @@ final class LyricsTimelinePlayerBridge {
     }
 
     private func resolveStateMusicTrackID(state: AnyObject) -> String {
-        guard let stateTrack = safeRead(state, key: "track") as AnyObject?,
+        musicTrackID(safeRead(state, key: "track") as AnyObject?)
+    }
+
+    private func musicTrackID(_ stateTrack: AnyObject?) -> String {
+        guard let stateTrack = stateTrack,
               let trackURI = safeRead(stateTrack, key: "URI") as AnyObject? else { return "" }
         if let identifier = safeRead(trackURI, key: "spt_trackIdentifier") as? String {
             let value = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -344,12 +348,21 @@ final class LyricsTimelinePlayerBridge {
     }
 
     private func statefulControlPlayer() -> AnyObject? {
+        #if MITM_LYRICS_STANDALONE
+        if let player = MITMSpotifyStatefulPlayer(), isTrackID(musicTrackID(safeRead(player, key: "currentTrack") as AnyObject?)) { return player }
+        #endif
         guard let player = statefulPlayer,
               isTrackID(player.currentTrack()?.trackIdentifier ?? "") else { return nil }
         return player as AnyObject
     }
 
     private func currentTrackID() -> String {
+        #if MITM_LYRICS_STANDALONE
+        if let player = MITMSpotifyStatefulPlayer() {
+            let value = musicTrackID(safeRead(player, key: "currentTrack") as AnyObject?)
+            if isTrackID(value) { return value }
+        }
+        #endif
         let value = statefulPlayer?.currentTrack()?.trackIdentifier.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if isTrackID(value) { return value }
         return ""

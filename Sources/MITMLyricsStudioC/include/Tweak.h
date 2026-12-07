@@ -16,5 +16,7 @@ typedef void (^MITMNativeArtistHandler)(UIViewController *controller, BOOL appea
 BOOL MITMInstallArtistContentHook(MITMNativeArtistHandler handler);
 BOOL MITMInstallNativeSpotifyHooks(MITMNativeMenuHandler menuHandler, MITMNativePlayerHandler playerHandler, MITMNativeLibraryHandler libraryHandler);
 NSDictionary<NSString *, NSString *> *MITMSpotifyRequestHeaders(void);
+id _Nullable MITMSpotifyStatefulPlayer(void);
+BOOL MITMNativeStatefulHooksReady(void);
 BOOL MITMPlayClassicalTracks(NSArray<NSString *> *uris, NSUInteger start, BOOL repeat);
 NS_ASSUME_NONNULL_END

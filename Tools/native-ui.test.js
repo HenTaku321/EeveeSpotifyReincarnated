@@ -34,3 +34,12 @@ test('native menus cannot short circuit the stateful clock hook or drop observed
  assert.match(player,/return \(observingNatively \|\| standaloneObserverHookActivated\) && standaloneStatefulPlayerHookActivated/);
  assert.match(read('Sources/EeveeSpotify/ShareEditor/LyricsTimelinePlayerBridge.swift'),/artists: LyricsShareEditorTrackResolver.displayArtists/);
 });
+
+test('9.2.6 clock capture uses verified stateful observer methods, with live current-track checks',()=>{
+ const c=read('Sources/MITMLyricsStudioC/NativeSpotifyHost.m');
+ assert.match(c,/NowPlaying_PlatformImpl.StatefulPlayerImplementation/);
+ assert.match(c,/@"addObserver:"/);assert.match(c,/@"player:stateDidChange:"/);
+ const s=read('Sources/EeveeSpotify/ShareEditor/LyricsTimelinePlayerBridge.swift');
+ assert.match(s,/MITMSpotifyStatefulPlayer\(\)/);assert.match(s,/musicTrackID\(safeRead\(player, key: "currentTrack"\)/);
+ assert.match(read('Sources/MITMLyricsStudio/StandalonePlayerHooks.x.swift'),/MITMNativeStatefulHooksReady/);
+});
