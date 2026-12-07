@@ -1,5 +1,6 @@
 (function(root){
  'use strict';
+ if (root.SpotifyClassicalWorkLibrary && typeof module === "undefined") return;
  const id=value=>String(value||'').split('/').pop();
  const normalized=value=>String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  // Preserve every catalogue identifier supplied by the work, including parallel

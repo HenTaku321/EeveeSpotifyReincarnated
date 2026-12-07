@@ -2,6 +2,7 @@
 
 (function initSpotifyClassicalClassifier(root) {
 	"use strict";
+ if (root.SpotifyClassicalClassifierModel && typeof module === "undefined") return;
 
 	// v3: a minor soundtrack release must not veto a solo performer whose sampled
 	// roles, repertoire and classical label consistently support the Classical page.

@@ -125,6 +125,10 @@ static IMP replace(Class cls, NSString *name, IMP replacement, unsigned int coun
     if (!cls) return NULL;
     SEL selector = NSSelectorFromString(name); Method method = class_getInstanceMethod(cls,selector);
     if (!method || method_getNumberOfArguments(method) != count) return NULL;
+    // Install on this concrete class even when UIKit supplies the inherited
+    // method. Mutating the inherited Method would hook every controller.
+    IMP original = method_getImplementation(method);
+    if (class_addMethod(cls,selector,replacement,method_getTypeEncoding(method))) return original;
     return method_setImplementation(method,replacement);
 }
 BOOL MITMInstallNativeSpotifyHooks(MITMNativeMenuHandler menuHandler, MITMNativePlayerHandler playerHandler, MITMNativeLibraryHandler libraryHandler) {
@@ -171,4 +175,22 @@ BOOL MITMPlayClassicalTracks(NSArray<NSString *> *uris, NSUInteger start, BOOL r
         ![serializedOptions[@"skip_to"][@"track_index"] isEqual:@(start)]) return NO;
     ((id(*)(id,SEL,id,id))objc_msgSend)(player,play,context,options);
     return YES;
+}
+
+static MITMNativeArtistHandler artistCallback;
+static void (*originalTemplateAppearing)(id, SEL, BOOL);
+static void (*originalTemplateDisappeared)(id, SEL, BOOL);
+static void templateAppearing(id self, SEL cmd, BOOL animated) {
+    originalTemplateAppearing(self,cmd,animated);
+    if (artistCallback) artistCallback(self,YES);
+}
+static void templateDisappeared(id self, SEL cmd, BOOL animated) {
+    originalTemplateDisappeared(self,cmd,animated);
+    if (artistCallback) artistCallback(self,NO);
+}
+BOOL MITMInstallArtistContentHook(MITMNativeArtistHandler handler) {
+    artistCallback = [handler copy];
+    if (!originalTemplateAppearing) originalTemplateAppearing = (void *)replace(NSClassFromString(@"CreativeWorkPlatform_TemplateKit.TemplateViewController"), @"viewIsAppearing:", (IMP)templateAppearing, 3);
+    if (!originalTemplateDisappeared) originalTemplateDisappeared = (void *)replace(NSClassFromString(@"CreativeWorkPlatform_TemplateKit.TemplateViewController"), @"viewDidDisappear:", (IMP)templateDisappeared, 3);
+    return originalTemplateAppearing != NULL && originalTemplateDisappeared != NULL;
 }

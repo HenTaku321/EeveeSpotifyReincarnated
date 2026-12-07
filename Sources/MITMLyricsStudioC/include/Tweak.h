@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 typedef void (^MITMNativeMenuHandler)(NSString *action, NSDictionary *track, UIViewController *presenter);
 typedef void (^MITMNativePlayerHandler)(id player, id state);
 typedef void (^MITMNativeLibraryHandler)(UIView *header);
+typedef void (^MITMNativeArtistHandler)(UIViewController *controller, BOOL appearing);
+BOOL MITMInstallArtistContentHook(MITMNativeArtistHandler handler);
 BOOL MITMInstallNativeSpotifyHooks(MITMNativeMenuHandler menuHandler, MITMNativePlayerHandler playerHandler, MITMNativeLibraryHandler libraryHandler);
 NSDictionary<NSString *, NSString *> *MITMSpotifyRequestHeaders(void);
 BOOL MITMPlayClassicalTracks(NSArray<NSString *> *uris, NSUInteger start, BOOL repeat);

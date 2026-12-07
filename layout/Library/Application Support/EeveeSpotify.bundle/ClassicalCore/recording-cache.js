@@ -1,6 +1,7 @@
 // Large album fingerprints belong in IndexedDB, not Spotify's small localStorage.
 (function(root){
  'use strict';
+ if (root.SpotifyClassicalRecordingCache && typeof module === "undefined") return;
  function create(owner=root){
   let opening=null;const memory=new Map();
   function open(){

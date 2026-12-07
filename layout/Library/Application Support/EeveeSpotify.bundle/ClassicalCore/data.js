@@ -2,6 +2,7 @@
 
 (function initSpotifyClassicalData(root) {
 	"use strict";
+ if (root.SpotifyClassicalData && typeof module === "undefined") return;
 
 	const DEFAULT_HELPER_URL = "http://127.0.0.1:7475";
 	const HELPER_URL_KEY = "spotifyDebugBridge.helperUrl";

@@ -1,5 +1,6 @@
 (function(root){
  'use strict';
+ if (root.SpotifyClassicalTranslationNames && typeof module === "undefined") return;
  const key=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
  function createClient(owner=root){
   let loading=null;

@@ -1,5 +1,5 @@
 // Display translations and verified cross-service aliases; music matching uses structured IDs.
-(function(root){root.SpotifyClassicalImportNames={
+(function(root){if(root.SpotifyClassicalImportNames && typeof module === "undefined")return;root.SpotifyClassicalImportNames={
   "translations": {
     "Glenn Gould": "格伦·古尔德",
     "Pygmalion": "皮格马利翁合唱团及乐团",

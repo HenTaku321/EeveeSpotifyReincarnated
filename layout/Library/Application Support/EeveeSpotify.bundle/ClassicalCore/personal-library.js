@@ -2,6 +2,7 @@
 // pages, which keeps a recording's own track sequence even on anthology albums.
 (function (root) {
   "use strict";
+ if (root.SpotifyClassicalPersonal && typeof module === "undefined") return;
   const key = value => String(value || "").normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
   const han = value => /\p{Script=Han}/u.test(value || "");
   const workID = value => String(value || "").split("/").pop();

@@ -7,6 +7,7 @@ import MITMLyricsStudioC
 
 final class ClassicalJavaScriptRuntime {
     static let shared = ClassicalJavaScriptRuntime()
+    static let progressNotification = Notification.Name("MITMClassicalJobProgress")
     private let queue = DispatchQueue(label: "mitm.classical.javascript")
     private var context: JSContext?
     private var callbacks: [String: (Result<Any, Error>) -> Void] = [:]
@@ -54,7 +55,10 @@ final class ClassicalJavaScriptRuntime {
             }
             let progress: @convention(block) (String) -> Void = { [weak self] json in
                 let value = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
-                DispatchQueue.main.async { self?.onProgress?(value) }
+                DispatchQueue.main.async {
+                    self?.onProgress?(value)
+                    NotificationCenter.default.post(name: Self.progressNotification, object: nil, userInfo: value)
+                }
             }
             context.setObject(storageGet, forKeyedSubscript: "__storageGet" as NSString)
             context.setObject(storagePut, forKeyedSubscript: "__storagePut" as NSString)

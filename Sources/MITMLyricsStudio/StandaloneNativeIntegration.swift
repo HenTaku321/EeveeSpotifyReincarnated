@@ -6,7 +6,11 @@ import MITMLyricsStudioC
 private var libraryEntryKey: UInt8 = 0
 @discardableResult
 func activateNativeClassicalIntegration() -> Bool {
-    MITMInstallNativeSpotifyHooks({ action, metadata, presenter in
+    MITMInstallArtistContentHook { controller, appearing in
+        if appearing { ClassicalNativeArtistAttachment.attach(to: controller) }
+        else { ClassicalNativeArtistAttachment.leave(controller) }
+    }
+    return MITMInstallNativeSpotifyHooks({ action, metadata, presenter in
         let values = metadata as? [String: Any] ?? [:]
         let uri = values["uri"] as? String ?? ""
         if action == "artist" || action == "library" {
@@ -17,9 +21,19 @@ func activateNativeClassicalIntegration() -> Bool {
         var candidate: LyricsShareEditorTrackCandidate?
         if let current = try? LyricsShareEditorTrackResolver.currentCandidate(), current.trackId == id { candidate = current }
         if candidate == nil { candidate = LyricsShareEditorTrackCandidate(trackId: id, title: values["title"] as? String ?? "", artist: values["artist"] as? String ?? "", album: values["album"] as? String ?? "", artists: values["artists"] as? [String] ?? []) }
-        let editor: UIViewController = action == "share" ? LyricsShareEditorViewController(track: candidate) : LyricsTimelineEditorViewController(track: candidate)
-        let navigation = UINavigationController(rootViewController: editor); navigation.modalPresentationStyle = .fullScreen
-        navigation.overrideUserInterfaceStyle = .dark; presenter.present(navigation, animated: true)
+        func open(_ track: LyricsShareEditorTrackCandidate?) {
+            let editor: UIViewController = action == "share" ? LyricsShareEditorViewController(track: track) : LyricsTimelineEditorViewController(track: track)
+            let navigation = UINavigationController(rootViewController: editor); navigation.modalPresentationStyle = .fullScreen
+            navigation.overrideUserInterfaceStyle = .dark; presenter.present(navigation, animated: true)
+        }
+        if candidate?.title.isEmpty != false || candidate?.artist.isEmpty != false || candidate?.album.isEmpty != false {
+            ClassicalJavaScriptRuntime.shared.call("track", [id]) { result in
+                if case .success(let value) = result, let metadata = value as? [String: Any], metadata["id"] as? String == id {
+                    let artists = (metadata["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+                    open(LyricsShareEditorTrackCandidate(trackId: id, title: metadata["name"] as? String ?? "", artist: artists.first ?? "", album: (metadata["album"] as? [String: Any])?["name"] as? String ?? "", artists: artists))
+                } else { open(candidate) }
+            }
+        } else { open(candidate) }
     }, { player, state in
         DispatchQueue.main.async {
             let event = LyricsTimelinePlayerBridge.shared.capture(player: player as AnyObject, state: state as AnyObject)

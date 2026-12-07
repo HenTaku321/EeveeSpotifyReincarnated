@@ -1,6 +1,7 @@
 // Shared recording verification for browse links and library imports.
 (function(root){
  'use strict';
+ if (root.SpotifyClassicalRecordingMatch && typeof module === "undefined") return;
  const WorkLibrary=root.SpotifyClassicalWorkLibrary||(typeof require==='function'?require('./work-library.js'):null);
  const VERSION='work-fingerprint-v8';
  const norm=s=>String(s||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();

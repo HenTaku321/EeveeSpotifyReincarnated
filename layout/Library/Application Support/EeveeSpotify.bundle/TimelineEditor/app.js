@@ -1326,7 +1326,15 @@
         case "update": {
           const index = message.index == null ? editorState.selectedIndex : Number(message.index);
           if (!Number.isInteger(index) || !lines()[index]) throw Error("歌词行已变化");
-          mutate(() => State.applyLine(editorState, index, message.patch || {})); break;
+          const patch = { ...message.patch };
+          mutate(() => {
+            if (Object.prototype.hasOwnProperty.call(patch, "startTimeMs") && State.isSmartCopyAnchor(editorState, index)) {
+              const applied = State.applySmartCopyAnchor(editorState, index, patch.startTimeMs);
+              delete patch.startTimeMs;
+              editorState.selectedIndex = Math.min(lines().length - 1, applied.targetEnd + 1);
+            }
+            if (Object.keys(patch).length) State.applyLine(editorState, index, patch);
+          }); break;
         }
         case "undo": undo(); break;
         case "redo": redo(); break;
@@ -1417,7 +1425,11 @@
       render();
       return true;
     },
-    onPlayerState(snapshot) { if (!editorState || !snapshot) return; editorState.player = { ...editorState.player, ...snapshot }; renderTransport(); },
+    onPlayerState(snapshot) {
+      if (!editorState || !snapshot) return;
+      editorState.player = { ...editorState.player, ...snapshot }; renderTransport();
+      root.LyricsNativeHost?.publish();
+    },
     onSaveResult(result) {
       if (result?.ok) {
         if (result.hash) editorState.document.hash = result.hash;

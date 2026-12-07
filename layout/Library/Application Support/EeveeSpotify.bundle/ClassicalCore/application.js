@@ -6,7 +6,9 @@
     const service = root.SpotifyClassicalTranslationNames.createClient(root);
     store ||= { get: async key => JSON.parse(root.localStorage.getItem("classical.job." + key) || "null"), put: async (key, value) => root.localStorage.setItem("classical.job." + key, JSON.stringify(value)) };
     let paused = false, running = false, job = null;
-    adapter.setActive?.(() => !paused);
+    // UI transport remains usable after a background pause. Matching creates
+    // its own adapter with the job cancellation predicate.
+    const classifications = new Map();
     const check = () => { if (paused) throw Object.assign(Error("已暂停"), { paused: true }); };
     const publish = async () => { await store.put("current", job); notify(job); };
     const library = () => service.library();
@@ -43,6 +45,48 @@
     }
     return {
       library, collect,
+      track: id => adapter.spotify("tracks/" + id),
+      classifyArtist(id) {
+        if (!/^[A-Za-z0-9]{22}$/.test(id)) return Promise.reject(Error("无效艺人身份"));
+        if (classifications.has(id)) return classifications.get(id);
+        const request = (async () => {
+          const model = root.SpotifyClassicalClassifierModel;
+          const cacheKey = "classical.native.classify." + model.CLASSIFIER_VERSION + "." + id;
+          try {
+            const cached = JSON.parse(root.localStorage.getItem(cacheKey) || "null");
+            if (cached && cached.expires > Date.now()) return cached;
+          } catch {}
+          const artist = await adapter.spotify("artists/" + id);
+          const top = await adapter.spotify("artists/" + id + "/top-tracks?market=from_token");
+          // A byte accumulator works in the iOS JavaScriptCore versions without BigInt.
+          const hex = value => {
+            const bytes = Array(16).fill(0), alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            for (const c of value) {
+              let carry = alphabet.indexOf(c);
+              for (let i = 15; i >= 0; i--) { carry += bytes[i] * 62; bytes[i] = carry & 255; carry >>>= 8; }
+            }
+            return bytes.map(x => x.toString(16).padStart(2, "0")).join("");
+          };
+          const candidates = (top.tracks || []).filter(t => /^[A-Za-z0-9]{22}$/.test(t.id)).slice(0, 5);
+          const samples = await Promise.allSettled(candidates.map(t => root.SpotifyClassicalRequests.run(async () => {
+            const response = await root.fetch("https://spclient.wg.spotify.com/metadata/4/track/" + hex(t.id) + "?market=from_token");
+            if (!response.ok) throw Object.assign(Error("无法读取艺人角色"), {status:response.status, retryAfter:response.headers.get("Retry-After")});
+            return {title:t.name, roles:model.parseTrackArtistWithRoles(new Uint8Array(await response.arrayBuffer()))};
+          }, {label:"艺人分类"})));
+          const tracks = samples.filter(s => s.status === "fulfilled" && s.value.roles.length).map(s => s.value);
+          // Do not persist a negative decision based on missing/failed samples.
+          if (tracks.length < model.MIN_AUTO_SAMPLES) throw Error("艺人分类证据不足，保留普通页面");
+          let result = model.classifyArtist({artistGid:hex(id), tracks, directory:{releaseTitles:[], labels:[]}});
+          if (result.decision === "offer-classical") {
+            try { const apple = await D.loadAppleArtist(id, {artistName:artist.name}); result = model.corroborateAppleArtist(result, artist.name, apple.header); } catch {}
+          }
+          result = {...result, name:artist.name, expires:Date.now() + 14 * 86400000};
+          try { root.localStorage.setItem(cacheKey, JSON.stringify(result)); } catch {}
+          return result;
+        })().finally(() => classifications.delete(id));
+        classifications.set(id, request);
+        return request;
+      },
       artist: async ({ id, name }) => {
         const spotify = id && adapter.spotify ? await adapter.spotify("artists/" + id) : null;
         const result = await D.loadAppleArtist(id || "", { artistName: name || spotify?.name || "" });

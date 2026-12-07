@@ -1,6 +1,7 @@
 // Matching and legacy checkpoint reader for Apple Classical work groups.
 (function(root){
  'use strict';
+ if (root.SpotifyClassicalImportModel && typeof module === "undefined") return;
  const Library=root.SpotifyClassicalWorkLibrary||(typeof require==='function'?require('./work-library.js'):null);
  const KEY='spotifyClassical.libraryImport.v1', CACHE='spotifyClassical.importCache.v1', TTL=7*86400000;
  const MARK='苹果音乐编辑之选';

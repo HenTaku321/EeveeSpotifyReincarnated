@@ -26,6 +26,7 @@ final class LyricsNativeControlsViewController: UIViewController, UITableViewDat
     private var imageKind = ""
     private var pixels = 1782
     private var notice = ""
+    private var transportIndex: Int?
 
     init(mode: Mode) {
         self.mode = mode
@@ -57,8 +58,23 @@ final class LyricsNativeControlsViewController: UIViewController, UITableViewDat
         rebuild()
     }
     func update(_ snapshot: [String: Any]) {
-        if state["track"] as? [String: String] != snapshot["track"] as? [String: String] { notice = "" }
-        state = snapshot; if isViewLoaded { rebuild() } }
+        let oldTrack = (state["track"] as? [String: Any])?["trackId"] as? String
+        let newTrack = (snapshot["track"] as? [String: Any])?["trackId"] as? String
+        if oldTrack != newTrack { notice = "" }
+        var previous = state, next = snapshot
+        previous.removeValue(forKey: "player"); next.removeValue(forKey: "player")
+        state = snapshot
+        guard isViewLoaded else { return }
+        if NSDictionary(dictionary: previous).isEqual(to: next) {
+            // Position notifications do not rebuild a scrolling/editing table.
+            if let index = transportIndex, rows.indices.contains(index) {
+                rows[index] = playbackRow()
+                if let cell = table.cellForRow(at: IndexPath(row: index, section: 0)) {
+                    cell.textLabel?.text = rows[index].0; cell.detailTextLabel?.text = rows[index].1
+                }
+            }
+        } else { rebuild() }
+    }
     func receive(_ message: [String: Any]) {
         if let snapshot = message["result"] as? [String: Any], snapshot["mode"] != nil { update(snapshot) }
         if let id = message["requestId"] as? String, let callback = callbacks.removeValue(forKey: id) { callback(message) }
@@ -72,7 +88,7 @@ final class LyricsNativeControlsViewController: UIViewController, UITableViewDat
     private func dispatch(_ action: [String: Any]) { command("dispatch", ["action": action]) }
     private func row(_ title: String, _ subtitle: String = "", _ symbol: String = "chevron.right", _ action: @escaping () -> Void) { rows.append((title, subtitle, symbol, action)) }
     @objc private func rebuild() {
-        rows = []
+        rows = []; transportIndex = nil
         let lines = state["lines"] as? [[String: Any]] ?? []
         let tab = tabs.selectedSegmentIndex
         if tab == 0 {
@@ -134,8 +150,22 @@ final class LyricsNativeControlsViewController: UIViewController, UITableViewDat
             row("保存图片", "", "square.and.arrow.down") { [weak self] in guard let self = self else { return }; self.command("export", ["action": "save", "pixels": self.pixels]) }
         }
     }
+    private func playbackRow() -> (String, String, String, () -> Void) {
+        let player = state["player"] as? [String: Any] ?? [:]
+        let playing = player["isPlaying"] as? Bool == true
+        let seconds = (player["positionMs"] as? NSNumber)?.intValue ?? 0
+        return (playing ? "暂停" : "播放", String(format: "%d:%02d", seconds / 60000, seconds / 1000 % 60), playing ? "pause.fill" : "play.fill", { [weak self] in
+            guard let self = self else { return }
+            let current = self.state["player"] as? [String: Any] ?? [:]
+            guard current["trackId"] as? String == (self.state["track"] as? [String: Any])?["trackId"] as? String else {
+                self.notice = "请先播放正在编辑的歌曲"; self.rebuild(); return
+            }
+            self.command(current["isPlaying"] as? Bool == true ? "pause" : "play")
+        })
+    }
     private func timelineRows(tab: Int, lines: [[String: Any]]) {
         if tab == 1 {
+            transportIndex = rows.count; rows.append(playbackRow())
             let index = state["selectedIndex"] as? Int ?? 0
             if lines.indices.contains(index) {
                 for (title, key) in [("原文", "base"), ("译文", "translation"), ("开始时间（毫秒）", "startTimeMs"), ("结束时间（毫秒）", "endTimeMs")] {

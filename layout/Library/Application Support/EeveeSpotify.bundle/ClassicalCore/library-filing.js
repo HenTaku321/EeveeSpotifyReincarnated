@@ -2,6 +2,7 @@
 // a distinct playlist in each classification; one rootlist URI cannot be repeated.
 (function(root) {
   'use strict';
+ if (root.SpotifyClassicalFiling && typeof module === "undefined") return;
   const LABELS = {composer:'作曲家', conductor:'指挥家', ensemble:'乐团', genre:'体裁'};
   const normalized = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const withoutTranslation = value => String(value || '').replace(/[（(][^）)]*[）)]/g, '').trim();

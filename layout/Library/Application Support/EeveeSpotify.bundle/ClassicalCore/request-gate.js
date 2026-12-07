@@ -1,6 +1,7 @@
 // Classical business requests share one adaptive queue; playback is untouched.
 (function(root) {
  'use strict';
+ if (root.SpotifyClassicalRequestGate && typeof module === "undefined") return;
  const KEY='spotifyClassical.safeRequests.v1';
  const THROTTLE_KEY='spotifyClassical.adaptiveRequests.v1';
  const SLOW_INTERVAL_MS=5000, RECOVERY_INTERVAL_MS=1000, RECOVERY_SUCCESSES=10;
