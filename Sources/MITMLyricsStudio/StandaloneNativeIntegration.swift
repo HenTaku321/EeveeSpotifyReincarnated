@@ -44,8 +44,10 @@ func activateNativeClassicalIntegration() -> Bool {
     }, { header in
         guard objc_getAssociatedObject(header, &libraryEntryKey) == nil else { return }
         guard let parent = WindowHelper.shared.viewController(for: header), parent.navigationController != nil else { return }
-        let entry = ClassicalNativeUI.libraryEntry(from: parent)
-        parent.navigationItem.rightBarButtonItems = (parent.navigationItem.rightBarButtonItems ?? []) + [entry]
+        let entry = (objc_getAssociatedObject(parent, &libraryEntryKey) as? UIBarButtonItem) ?? ClassicalNativeUI.libraryEntry(from: parent)
+        let items = parent.navigationItem.rightBarButtonItems ?? []
+        if !items.contains(where: { $0 === entry }) { parent.navigationItem.rightBarButtonItems = items + [entry] }
+        objc_setAssociatedObject(parent, &libraryEntryKey, entry, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         objc_setAssociatedObject(header, &libraryEntryKey, entry, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     })
 }

@@ -229,7 +229,7 @@ final class ClassicalNativeViewController: UITableViewController, UISearchBarDel
             for id in ids { if let recording = all.first(where: { $0["id"] as? String == id }) { row(recording["name"] as? String ?? "录音", recording["note"] as? String ?? "", "opticaldisc") { [weak self] in self?.push(.tracks, recording, recording["name"] as? String ?? "录音") } } }
         }
         if let job = job, ["paused", "error"].contains(job["status"] as? String ?? "") { row("继续收录", job["message"] as? String ?? "", "play") { [weak self] in self?.request("resume") { [weak self] value in self?.job = value as? [String: Any] } } }
-        if rows.isEmpty && notice.isEmpty && !isLoading { row(query.isEmpty ? "暂无内容" : "没有匹配的结果", "", "", enabled: false) {} }
+        if rows.count == (page == .library ? 1 : 0) && notice.isEmpty && !isLoading { row(query.isEmpty ? "暂无内容" : "没有匹配的结果", "", "", enabled: false) {} }
         if !notice.isEmpty { row(notice, "", isLoading ? "hourglass" : "info.circle", enabled: !isLoading) { [weak self] in if self?.isLoading == false { self?.load() } } }
         tableView.reloadData()
     }

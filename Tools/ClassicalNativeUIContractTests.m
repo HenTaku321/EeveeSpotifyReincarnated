@@ -126,9 +126,15 @@ static void finish(void) { printf("CLASSICAL_NATIVE_CONTRACTS_OK checks=%lu\n", 
     CHECK(class_addMethod(broken, @selector(setSubtitle:), (IMP)wrongSubtitle, "q@:@")); objc_registerClassPair(broken);
     TestCell *bad = [[broken alloc] initWithReuseIdentifier:@"bad"];
     CHECK(!MITMConfigureClassicalCell(bad, @"never", @"call", YES)); CHECK(bad.nativeTitle == nil);
-    dispatch_sync(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+    // dispatch_sync may execute inline on the caller's main thread. Force a
+    // real worker so this exercises the adapter's UIKit thread guard.
+    dispatch_semaphore_t completed = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        CHECK(!NSThread.isMainThread);
         CHECK(MITMCreateClassicalTable() == nil); CHECK(MITMCreateClassicalCell(@"background") == nil); CHECK(MITMCreateClassicalSearchBar() == nil);
+        dispatch_semaphore_signal(completed);
     });
+    CHECK(dispatch_semaphore_wait(completed, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
     UIViewController *owner = self.window.rootViewController; UIView *sender = owner.view;
     __block NSUInteger selected = 0;
     void (^choose)(NSUInteger) = ^(NSUInteger index) { CHECK(index == 1); selected++; };

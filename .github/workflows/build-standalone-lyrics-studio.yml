@@ -67,10 +67,6 @@ jobs:
       - name: Verify source contracts
         run: ./Tools/verify-standalone-editor.sh
 
-      - name: Verify native Classical bridge on iOS simulator
-        timeout-minutes: 12
-        run: ./Tools/test-native-classical-ui.sh
-
       - name: Fetch pinned Orion runtime
         run: |
           set -euo pipefail
@@ -105,6 +101,10 @@ jobs:
           deb="$(find packages -maxdepth 1 -type f -name 'com.mitmlyrics.studio_*.deb' -print | sort | tail -n 1)"
           test -n "$deb"
           echo "DEB_PATH=$deb" >> "$GITHUB_ENV"
+
+      - name: Verify native Classical bridge on iOS simulator
+        timeout-minutes: 12
+        run: ./Tools/test-native-classical-ui.sh
 
       - name: Verify and stage artifacts
         run: |
