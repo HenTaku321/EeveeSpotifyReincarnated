@@ -43,3 +43,17 @@ test('9.2.6 clock capture uses verified stateful observer methods, with live cur
  assert.match(s,/MITMSpotifyStatefulPlayer\(\)/);assert.match(s,/musicTrackID\(safeRead\(player, key: "currentTrack"\)/);
  assert.match(read('Sources/MITMLyricsStudio/StandalonePlayerHooks.x.swift'),/MITMNativeStatefulHooksReady/);
 });
+
+test('Classical pages keep host typography and route all reusable controls through the native adapter',()=>{
+ const page=read('Sources/EeveeSpotify/ShareEditor/ClassicalNativeViewController.swift');
+ const entry=read('Sources/MITMLyricsStudio/StandaloneNativeIntegration.swift');
+ assert.doesNotMatch(page,/LyricsNativeTheme|UIAlertController|UISegmentedControl|UITableViewCell\(style:|\.font\s*=|\.textColor\s*=/);
+ assert.doesNotMatch(entry,/UIButton\(type:|cornerRadius|contentEdgeInsets|LyricsNativeTheme/);
+ assert.match(page,/ClassicalNativeUI\.cell/);
+ assert.match(page,/ClassicalNativeUI\.searchBar/);
+ assert.match(page,/ClassicalNativeUI\.menu/);
+ assert.match(page,/rows\.indices\.contains\(indexPath.row\)/);
+ const adapter=read('Sources/EeveeSpotify/ShareEditor/ClassicalNativeUI.swift');
+ assert.match(adapter,/private enum ClassicalUIKitFallback/);
+ assert.doesNotMatch(adapter,/\.font\s*=|\.textColor\s*=|cornerRadius|selectedBackgroundView\s*=/);
+});

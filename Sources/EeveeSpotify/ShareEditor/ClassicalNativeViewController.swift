@@ -4,17 +4,19 @@ import UIKit
 import MITMLyricsStudioC
 #endif
 
-final class ClassicalNativeViewController: UITableViewController, UISearchResultsUpdating {
+final class ClassicalNativeViewController: UITableViewController, UISearchBarDelegate {
     enum Page { case library, works, artist, recordings, tracks, glossary, sets, set }
     private let engine = ClassicalJavaScriptRuntime.shared
-    private let search = UISearchController(searchResultsController: nil)
-    private let filters = UISegmentedControl(items: ["作品", "作曲家", "指挥家", "乐团", "体裁"])
+    private let search = ClassicalNativeUI.searchBar()
+    private let filterLabels = ["作品", "作曲家", "指挥家", "乐团", "体裁"]
+    private var selectedFilter = 0
+    private var usesSpotifyTable = false
     private let page: Page
     private let embedded: Bool
     private var info: [String: Any]
     private var data: [String: Any] = [:]
     private var entries: [[String: Any]] = []
-    private var rows: [(String, String, String, () -> Void)] = []
+    private var rows: [(String, String, String, Bool, () -> Void)] = []
     private var generation = 0
     private var queryTask: DispatchWorkItem?
     private var isLoading = false
@@ -35,20 +37,21 @@ final class ClassicalNativeViewController: UITableViewController, UISearchResult
     }
     deinit { if let observer = progressObserver { NotificationCenter.default.removeObserver(observer) } }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func loadView() {
+        if let table = ClassicalNativeUI.table() {
+            usesSpotifyTable = true
+            tableView = table; table.delegate = self; table.dataSource = self
+        } else { super.loadView() }
+    }
     override func viewDidLoad() {
-        super.viewDidLoad(); overrideUserInterfaceStyle = .dark
-        tableView.backgroundColor = LyricsNativeTheme.background; tableView.separatorStyle = .none
-        tableView.rowHeight = UITableView.automaticDimension; tableView.estimatedRowHeight = 76
-        search.searchResultsUpdater = self; search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = page == .artist ? "搜索作品或编号" : page == .recordings ? "搜索录音与艺术家" : "搜索古典乐"
-        if embedded { tableView.tableHeaderView = search.searchBar; search.searchBar.sizeToFit() }
-        else { navigationItem.searchController = search; navigationItem.hidesSearchBarWhenScrolling = false }
+        super.viewDidLoad()
+        if !usesSpotifyTable { tableView.rowHeight = UITableView.automaticDimension }
+        search.delegate = self
+        search.placeholder = page == .artist ? "搜索作品或编号" : page == .recordings ? "搜索录音与艺术家" : "搜索古典乐"
+        search.sizeToFit(); tableView.tableHeaderView = search
+        tableView.keyboardDismissMode = .onDrag
         definesPresentationContext = true
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), style: .plain, target: self, action: #selector(showMenu))
-        if page == .library {
-            filters.selectedSegmentIndex = 0; filters.addTarget(self, action: #selector(filterChanged), for: .valueChanged)
-            let header = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 56)); filters.frame = CGRect(x: 16, y: 8, width: 288, height: 32); filters.autoresizingMask = [.flexibleWidth]; header.addSubview(filters); tableView.tableHeaderView = header
-        }
         progressObserver = NotificationCenter.default.addObserver(forName: ClassicalJavaScriptRuntime.progressNotification, object: nil, queue: .main) { [weak self] note in
             guard let self = self else { return }
             let value = note.userInfo as? [String: Any] ?? [:]
@@ -122,19 +125,25 @@ final class ClassicalNativeViewController: UITableViewController, UISearchResult
             }
         }
     }
-    func updateSearchResults(for searchController: UISearchController) {
-        queryTask?.cancel(); let query = searchController.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+        queryTask?.cancel(); let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if page == .artist { let task = DispatchWorkItem { [weak self] in if self?.lastQuery != query { self?.lastQuery = query; self?.loadArtistWorks(reset: true) } }; queryTask = task; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: task) }
         else if page == .recordings && info["version"] == nil { let task = DispatchWorkItem { [weak self] in if self?.lastQuery != query { self?.lastQuery = query; self?.loadRecordings(reset: true) } }; queryTask = task; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: task) }
         else if page == .library || page == .works { refreshLibraryView() } else { render() }
     }
-    @objc private func filterChanged() { refreshLibraryView() }
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+    private func chooseFilter() {
+        choose("显示方式", filterLabels.enumerated().map { ($0.element, String($0.offset)) }) { [weak self] value in
+            guard let self = self, let index = Int(value), self.filterLabels.indices.contains(index) else { return }
+            self.selectedFilter = index; self.refreshLibraryView()
+        }
+    }
     private func refreshLibraryView() {
         guard page == .library || page == .works else { return }
         libraryViewGeneration += 1; let current = libraryViewGeneration
-        let grouped = page == .library && filters.selectedSegmentIndex > 0
-        let kind = grouped ? ["", "composer", "conductors", "ensembles", "genres"][filters.selectedSegmentIndex] : info["kind"] as? String ?? "composer"
-        engine.call("libraryView", [data, kind, info["category"] ?? "", search.searchBar.text ?? "", grouped]) { [weak self] result in
+        let grouped = page == .library && selectedFilter > 0
+        let kind = grouped ? ["", "composer", "conductors", "ensembles", "genres"][selectedFilter] : info["kind"] as? String ?? "composer"
+        engine.call("libraryView", [data, kind, info["category"] ?? "", search.text ?? "", grouped]) { [weak self] result in
             guard let self = self, current == self.libraryViewGeneration else { return }
             switch result { case .success(let value): self.viewRows = value as? [[String: Any]] ?? []; case .failure(let error): self.notice = error.localizedDescription }
             self.render()
@@ -142,29 +151,30 @@ final class ClassicalNativeViewController: UITableViewController, UISearchResult
     }
     private func loadArtistWorks(reset: Bool) {
         guard let header = info["header"] as? [String: Any], let slug = header["slug"] as? String else { return }
-        request("works", [slug, ["artistId": header["id"] ?? "", "artistName": header["name"] ?? "", "page": reset ? 0 : nextPage ?? 0, "pages": 1, "query": search.searchBar.text ?? ""]]) { [weak self] value in
+        request("works", [slug, ["artistId": header["id"] ?? "", "artistName": header["name"] ?? "", "page": reset ? 0 : nextPage ?? 0, "pages": 1, "query": search.text ?? ""]]) { [weak self] value in
             let response = value as? [String: Any] ?? [:]; self?.merge(response["works"] as? [[String: Any]] ?? [], reset: reset, key: "id")
             self?.nextPage = response["hasMore"] as? Bool == true ? response["nextPage"] as? Int : nil
         }
     }
     private func loadRecordings(reset: Bool) {
-        request("recordings", [info["id"] ?? "", ["page": reset ? 0 : nextPage ?? 0, "pages": 1, "query": search.searchBar.text ?? ""]]) { [weak self] value in
+        request("recordings", [info["id"] ?? "", ["page": reset ? 0 : nextPage ?? 0, "pages": 1, "query": search.text ?? ""]]) { [weak self] value in
             let response = value as? [String: Any] ?? [:]; self?.merge(response["recordings"] as? [[String: Any]] ?? [], reset: reset, key: "id")
             self?.nextPage = response["hasMore"] as? Bool == true ? response["nextPage"] as? Int : nil
         }
     }
     private func merge(_ items: [[String: Any]], reset: Bool, key: String) { if reset { entries = [] }; for item in items where !entries.contains(where: { ($0[key] as? String) == (item[key] as? String) }) { entries.append(item) } }
-    private func row(_ title: String, _ subtitle: String = "", _ icon: String = "chevron.right", _ action: @escaping () -> Void) { rows.append((title, subtitle, icon, action)) }
+    private func row(_ title: String, _ subtitle: String = "", _ icon: String = "chevron.right", enabled: Bool = true, _ action: @escaping () -> Void) { rows.append((title, subtitle, icon, enabled, action)) }
     private func push(_ page: Page, _ info: [String: Any], _ title: String) { navigationController?.pushViewController(ClassicalNativeViewController(page: page, info: info, title: title), animated: true) }
     private func render() {
         guard isViewLoaded else { return }; rows = []
-        let query = search.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let query = search.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         let match: ([String]) -> Bool = { fields in query.isEmpty || fields.joined(separator: " ").lowercased().contains(query) }
         switch page {
         case .library, .works:
-            let grouped = page == .library && filters.selectedSegmentIndex > 0
+            if page == .library { row("显示方式", filterLabels[selectedFilter]) { [weak self] in self?.chooseFilter() } }
+            let grouped = page == .library && selectedFilter > 0
             if grouped {
-                let kind = ["", "composer", "conductors", "ensembles", "genres"][filters.selectedSegmentIndex]
+                let kind = ["", "composer", "conductors", "ensembles", "genres"][selectedFilter]
                 for group in viewRows { let label = group["label"] as? String ?? "", value = group["value"] as? String ?? label
                     row(label, "\(group["count"] as? Int ?? 0) 部作品 · \(value)", "person") { [weak self] in self?.push(.works, ["kind": kind, "category": value, "work": group["work"] ?? [:]], label) }
                 }
@@ -219,7 +229,8 @@ final class ClassicalNativeViewController: UITableViewController, UISearchResult
             for id in ids { if let recording = all.first(where: { $0["id"] as? String == id }) { row(recording["name"] as? String ?? "录音", recording["note"] as? String ?? "", "opticaldisc") { [weak self] in self?.push(.tracks, recording, recording["name"] as? String ?? "录音") } } }
         }
         if let job = job, ["paused", "error"].contains(job["status"] as? String ?? "") { row("继续收录", job["message"] as? String ?? "", "play") { [weak self] in self?.request("resume") { [weak self] value in self?.job = value as? [String: Any] } } }
-        if !notice.isEmpty { row(notice, "", isLoading ? "hourglass" : "info.circle") { [weak self] in if self?.isLoading == false { self?.load() } } }
+        if rows.isEmpty && notice.isEmpty && !isLoading { row(query.isEmpty ? "暂无内容" : "没有匹配的结果", "", "", enabled: false) {} }
+        if !notice.isEmpty { row(notice, "", isLoading ? "hourglass" : "info.circle", enabled: !isLoading) { [weak self] in if self?.isLoading == false { self?.load() } } }
         tableView.reloadData()
     }
     private func resolve(_ recording: [String: Any], title: String) {
@@ -250,8 +261,8 @@ final class ClassicalNativeViewController: UITableViewController, UISearchResult
         guard let encoded = text.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed), let url = URL(string: "spotify:search:" + encoded) else { return }; UIApplication.shared.open(url)
     }
     @objc private func showMenu() {
-        let menu = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-        func add(_ title: String, _ action: @escaping () -> Void) { menu.addAction(UIAlertAction(title: title, style: .default) { _ in action() }) }
+        var actions: [(String, () -> Void)] = []
+        func add(_ title: String, _ action: @escaping () -> Void) { actions.append((title, action)) }
         add("在线查找艺术家") { [weak self] in self?.input("艺术家姓名", value: "") { self?.push(.artist, ["name": $0], $0) } }
         add("译名管理") { [weak self] in self?.push(.glossary, [:], "译名管理") }
         add("自选集") { [weak self] in self?.push(.sets, [:], "自选集") }
@@ -286,18 +297,10 @@ final class ClassicalNativeViewController: UITableViewController, UISearchResult
         if job?["status"] as? String == "running" { add("暂停收录") { [weak self] in self?.engine.call("pause") } }
         if ["paused", "error"].contains(job?["status"] as? String ?? "") { add("结束本次收录任务") { [weak self] in self?.engine.call("finishJob") } }
         add("服务设置") { [weak self] in guard let self = self else { return }; LyricsEditorServiceConfigurationPresenter.present(from: self) { self.engine.reloadConfiguration(); self.load() } }
-        menu.addAction(UIAlertAction(title: "取消", style: .cancel)); presentChoice(menu)
-    }
-    private func presentChoice(_ menu: UIAlertController) {
-        if embedded {
-            menu.popoverPresentationController?.sourceView = view
-            menu.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: 24, width: 1, height: 1)
-        } else { menu.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem }
-        present(menu, animated: true)
+        ClassicalNativeUI.menu(from: self, title: title ?? "古典乐", actions: actions)
     }
     private func input(_ title: String, value: String, apply: @escaping (String) -> Void) {
-        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert); alert.addTextField { $0.text = value }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel)); alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak alert] _ in guard let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }; apply(text) }); present(alert, animated: true)
+        ClassicalNativeUI.input(from: self, title: title, value: value, apply: apply)
     }
     private func collect() {
         let work = info["remoteWork"] as? [String: Any] ?? info["work"] as? [String: Any] ?? info
@@ -310,18 +313,16 @@ final class ClassicalNativeViewController: UITableViewController, UISearchResult
         guard let header = info["header"] as? [String: Any], let slug = header["slug"] as? String else { return }
         request("sync", [["slug": slug, "composer": header["name"] ?? title ?? "", "appleArtist": header["id"] ?? ""]]) { [weak self] value in
             guard let self = self, let plan = value as? [String: Any], let catalogue = plan["catalogue"] as? [String: Any] else { return }
-            let alert = UIAlertController(title: "同步作品目录", message: "新增 \(plan["added"] as? Int ?? 0) 部，更新 \(plan["changed"] as? Int ?? 0) 部。已有录音保持不变。", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-            alert.addAction(UIAlertAction(title: "保存目录", style: .default) { _ in self.engine.call("mutate", [["op": "catalogue", "catalogue": catalogue]]) { result in
-                if case .success = result { self.input("每部录音数（1–10）", value: "5") { text in guard let count = Int(text), (1...10).contains(count) else { return }; self.genre { genre in self.request("start", [catalogue["works"] ?? [], count, genre]) { value in self.job = value as? [String: Any]; self.notice = "正在收录，进入后台会保存并暂停" } } } }
-            } })
-            self.present(alert, animated: true)
+            ClassicalNativeUI.confirm(from: self, title: "同步作品目录", message: "新增 \(plan["added"] as? Int ?? 0) 部，更新 \(plan["changed"] as? Int ?? 0) 部。已有录音保持不变。", actionTitle: "保存目录") { [weak self] in
+                guard let self = self else { return }
+                self.engine.call("mutate", [["op": "catalogue", "catalogue": catalogue]]) { result in
+                    if case .success = result { self.input("每部录音数（1–10）", value: "5") { text in guard let count = Int(text), (1...10).contains(count) else { return }; self.genre { genre in self.request("start", [catalogue["works"] ?? [], count, genre]) { value in self.job = value as? [String: Any]; self.notice = "正在收录，进入后台会保存并暂停" } } } }
+                }
+            }
         }
     }
     private func choose(_ title: String, _ options: [(String, String)], apply: @escaping (String) -> Void) {
-        let alert = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
-        for (name, value) in options { alert.addAction(UIAlertAction(title: name, style: .default) { _ in apply(value) }) }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel)); presentChoice(alert)
+        ClassicalNativeUI.menu(from: self, title: title, actions: options.map { name, value in (name, { apply(value) }) })
     }
     private func genre(_ apply: @escaping (String) -> Void) {
         engine.call("library") { [weak self] result in
@@ -355,19 +356,27 @@ final class ClassicalNativeViewController: UITableViewController, UISearchResult
     private func addToSet() {
         engine.call("library") { [weak self] result in
             guard let self = self, case let .success(value) = result, let data = value as? [String: Any] else { return }; self.data = data
-            let menu = UIAlertController(title: "加入自选集", message: nil, preferredStyle: .actionSheet)
-            for set in (data["preferences"] as? [String: Any])?["sets"] as? [[String: Any]] ?? [] { menu.addAction(UIAlertAction(title: set["name"] as? String, style: .default) { _ in var next = set; var ids = set["recordings"] as? [String] ?? []; if let id = self.info["id"] as? String, !ids.contains(id) { ids.append(id) }; next["recordings"] = ids; self.saveSet(next) }) }
-            menu.addAction(UIAlertAction(title: "取消", style: .cancel)); self.presentChoice(menu)
+            let actions: [(String, () -> Void)] = ((data["preferences"] as? [String: Any])?["sets"] as? [[String: Any]] ?? []).map { set in
+                (set["name"] as? String ?? "自选集", { [weak self] in
+                    guard let self = self else { return }
+                    var next = set; var ids = set["recordings"] as? [String] ?? []
+                    if let id = self.info["id"] as? String, !ids.contains(id) { ids.append(id) }
+                    next["recordings"] = ids; self.saveSet(next)
+                })
+            }
+            if actions.isEmpty { self.notice = "请先在自选集页面新建一个自选集"; self.render() }
+            else { ClassicalNativeUI.menu(from: self, title: "加入自选集", actions: actions) }
         }
     }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil), row = rows[indexPath.row]
-        cell.backgroundColor = .clear; cell.textLabel?.text = row.0; cell.textLabel?.numberOfLines = 0; cell.textLabel?.font = LyricsNativeTheme.font(16)
-        cell.detailTextLabel?.text = row.1; cell.detailTextLabel?.numberOfLines = 0; cell.detailTextLabel?.font = LyricsNativeTheme.font(13); cell.detailTextLabel?.textColor = .lightGray
-        cell.imageView?.image = UIImage(systemName: row.2); cell.imageView?.tintColor = .white
-        let selected = UIView(); selected.backgroundColor = LyricsNativeTheme.surface; cell.selectedBackgroundView = selected
-        return cell
+        let row = rows[indexPath.row]
+        let disclosure = ["chevron.right", "music.note.list", "opticaldisc", "person", "ellipsis"].contains(row.2)
+        return ClassicalNativeUI.cell(in: tableView, title: row.0, subtitle: row.1, disclosure: disclosure, enabled: row.3)
     }
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { tableView.deselectRow(at: indexPath, animated: true); rows[indexPath.row].3() }
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard rows.indices.contains(indexPath.row), rows[indexPath.row].3 else { return }
+        rows[indexPath.row].4()
+    }
 }

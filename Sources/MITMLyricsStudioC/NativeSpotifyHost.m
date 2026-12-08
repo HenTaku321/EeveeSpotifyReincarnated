@@ -88,6 +88,7 @@ static id trackMenu(id self, SEL cmd, id uri, id name, id metadata, BOOL playabl
     return originalTrackMenu(self,cmd,uri,name,metadata,playable,image,artists,album,albumURI,viewURI,sourceURI,metadataTitle,log,options,appendActions(actions,trackInfo(uri,name,metadata,artists,album)));
 }
 static id headerMenu(id self, SEL cmd, id image, id placeholder, NSInteger style, id title, id subtitle, id metadataTitle, id actions, id uri, id options) {
+    MITMObserveClassicalMenuFactory(self, style);
     return originalHeaderMenu(self,cmd,image,placeholder,style,title,subtitle,metadataTitle,appendActions(actions,trackInfo(uri,title,nil,nil,nil)),uri,options);
 }
 @interface MITMNativePlayerObserver : NSObject

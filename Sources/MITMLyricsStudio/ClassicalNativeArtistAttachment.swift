@@ -61,7 +61,7 @@ final class ClassicalNativeArtistAttachment: NSObject {
     private func begin(id: String) {
         guard let slot = container else { return }
         hidden = slot.subviews.map { ($0, $0.isHidden) }; hidden.forEach { $0.0.isHidden = true }
-        let loading = UIView(); loading.backgroundColor = LyricsNativeTheme.background
+        let loading = UIView(); loading.backgroundColor = slot.backgroundColor
         let spinner = UIActivityIndicatorView(style: .medium); spinner.startAnimating(); spinner.translatesAutoresizingMaskIntoConstraints = false
         loading.addSubview(spinner); NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: loading.centerXAnchor),spinner.centerYAnchor.constraint(equalTo: loading.centerYAnchor)])
         add(loading, to: slot); placeholder = loading

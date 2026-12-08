@@ -20,6 +20,8 @@ on:
       - "layout/Library/Application Support/EeveeSpotify.bundle/ClassicalCore/**"
       - "Tools/stage-native-assets.py"
       - "Tools/native-ui.test.js"
+      - "Tools/ClassicalNativeUIContractTests.m"
+      - "Tools/test-native-classical-ui.sh"
       - "layout-standalone/**"
       - "Makefile.standalone"
       - "MITMLyricsStudio.plist"
@@ -64,6 +66,10 @@ jobs:
 
       - name: Verify source contracts
         run: ./Tools/verify-standalone-editor.sh
+
+      - name: Verify native Classical bridge on iOS simulator
+        timeout-minutes: 12
+        run: ./Tools/test-native-classical-ui.sh
 
       - name: Fetch pinned Orion runtime
         run: |

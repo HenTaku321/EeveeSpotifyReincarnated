@@ -19,4 +19,12 @@ NSDictionary<NSString *, NSString *> *MITMSpotifyRequestHeaders(void);
 id _Nullable MITMSpotifyStatefulPlayer(void);
 BOOL MITMNativeStatefulHooksReady(void);
 BOOL MITMPlayClassicalTracks(NSArray<NSString *> *uris, NSUInteger start, BOOL repeat);
+// Classical UI adapter. nil/NO means the verified host contract is unavailable.
+UITableView * _Nullable MITMCreateClassicalTable(void);
+UITableViewCell * _Nullable MITMCreateClassicalCell(NSString *identifier);
+BOOL MITMConfigureClassicalCell(UITableViewCell *cell, NSString *title, NSString *subtitle, BOOL enabled);
+UISearchBar * _Nullable MITMCreateClassicalSearchBar(void);
+void MITMObserveClassicalMenuFactory(id factory, NSInteger imageStyle);
+BOOL MITMPresentClassicalMenu(UIViewController *owner, UIView *sender, NSString *title,
+                             NSArray<NSString *> *titles, void (^selection)(NSUInteger index));
 NS_ASSUME_NONNULL_END
